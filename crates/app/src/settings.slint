@@ -1,0 +1,477 @@
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { App, Band, Btn, Fader, Heading, Look, Meter, Record, Rings, Switch } from "types.slint";
+
+component Hint inherits Text {
+    color: Look.dim;
+    font-size: 13.5 * Look.u;
+    wrap: word-wrap;
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 14px;
+    Text {
+        width: 180 * Look.u;
+        text: root.label;
+        color: Look.text;
+        font-size: 15 * Look.u;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 3px;
+        @children
+        if root.hint != "": Hint { text: root.hint; }
+    }
+}
+
+component Amount inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step: 1;
+    in property <string> shown;
+    in-out property <float> value;
+    Field {
+        label: root.label;
+        hint: root.hint;
+        HorizontalLayout {
+            spacing: 10px;
+            Fader {
+                minimum: root.minimum;
+                maximum: root.maximum;
+                step: root.step;
+                value: root.value;
+                label: root.label;
+                moved(v) => { root.value = v; }
+            }
+            Text {
+                width: 84 * Look.u;
+                text: root.shown;
+                color: Look.text;
+                font-size: 15 * Look.u;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component Page inherits ScrollView {
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        alignment: start;
+        @children
+    }
+}
+
+component StationPage inherits Page {
+    property <bool> preset: App.station.preset;
+    Field {
+        label: "Station";
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: App.stations;
+                current-index <=> App.station-index;
+                selected => { App.select-station(self.current-index); }
+            }
+            Btn { text: "Remove"; enabled: App.stations.length > 1 && App.air.state == 0; clicked => { App.remove-station(); } }
+        }
+    }
+    Field {
+        label: "Add";
+        hint: "Your station may offer a preset file that fills in most of this. You can also drop it on the window.";
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Btn { text: "Icecast"; enabled: App.air.state == 0; clicked => { App.add-station(0); } }
+            Btn { text: "Shoutcast"; enabled: App.air.state == 0; clicked => { App.add-station(1); } }
+            Btn { text: "From a preset file"; enabled: App.air.state == 0; clicked => { App.pick-preset(); } }
+        }
+    }
+    Rectangle { height: 1px; background: Look.line; }
+    if !root.preset: Field {
+        label: "Name in this app";
+        LineEdit { text <=> App.station.label; }
+    }
+    Field {
+        label: "Show name";
+        hint: "Listeners see this as the name of the stream.";
+        LineEdit { text <=> App.station.show; }
+    }
+    if App.station.description-label != "": Field {
+        label: App.station.description-label;
+        hint: App.station.description-hint;
+        LineEdit { text <=> App.station.description; input-type: App.station.digits ? InputType.number : InputType.text; }
+    }
+    Field {
+        label: "DJ password";
+        hint: "Kept in the password store of your computer, not in the settings file.";
+        LineEdit { text <=> App.station.password; input-type: password; }
+    }
+    if App.station.description-label == "": Field {
+        label: "Description";
+        LineEdit { text <=> App.station.description; }
+    }
+    Field {
+        label: "Genre";
+        LineEdit { text <=> App.station.genre; }
+    }
+    if !root.preset: Field {
+        label: "Website";
+        LineEdit { text <=> App.station.website; }
+    }
+    Field {
+        label: "Server";
+        hint: root.preset ? "Filled in by the preset." : "Address without http://, and the port.";
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> App.station.host; }
+            LineEdit { width: 100 * Look.u; text <=> App.station.port; input-type: number; }
+        }
+    }
+    if App.station.kind == 0: Field {
+        label: "Mount point and user";
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> App.station.mount; }
+            LineEdit { text <=> App.station.user; }
+        }
+    }
+    if App.station.kind == 0 && !App.station.mp3-only: Field {
+        label: "Format";
+        hint: "MP3 plays everywhere. Opus sounds better at low quality settings.";
+        ComboBox { model: ["MP3", "Ogg Opus"]; current-index <=> App.station.format; }
+    }
+    Field {
+        label: "Quality";
+        hint: App.station.mp3-only ? "The highest is what the station accepts." : "Higher needs a faster upload.";
+        ComboBox {
+            model: App.qualities;
+            current-index <=> App.station.kbps;
+        }
+    }
+    if !root.preset: Switch { text: "Encrypted connection (TLS), if the server offers it"; checked <=> App.station.tls; }
+    if !root.preset: Switch { text: "List the stream in public directories"; checked <=> App.station.public; }
+    Field {
+        label: "Check";
+        hint: "Tries address and password without going on air.";
+        HorizontalLayout {
+            spacing: 10px;
+            Btn { text: App.testing ? "Checking…" : "Test connection"; enabled: !App.testing; clicked => { App.test-station(); } }
+            Text {
+                horizontal-stretch: 1;
+                text: App.test-result;
+                color: Look.text;
+                font-size: 15 * Look.u;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if App.air.state != 0: Hint { text: "You are on air. Changes here apply the next time you go live."; color: Look.warn; }
+}
+
+component MixPage inherits Page {
+    Switch { text: "Auto mix: move on to the next track by itself"; checked <=> App.mixing.auto; }
+    Amount {
+        label: "Crossfade";
+        hint: "How long two tracks overlap.";
+        minimum: 0;
+        maximum: 20;
+        step: 0.5;
+        value <=> App.mixing.fade;
+        shown: round(App.mixing.fade * 10) / 10 + " s";
+    }
+    Field {
+        label: "Fade shape";
+        ComboBox { model: ["Even loudness (recommended)", "Straight line, dips in the middle"]; current-index <=> App.mixing.curve; }
+    }
+    Switch { text: "Skip silence at the start and end of tracks"; checked <=> App.mixing.trim; }
+    Switch { text: "Play all tracks equally loud"; checked <=> App.mixing.normalise; }
+    if App.mixing.normalise: Amount {
+        label: "Loudness";
+        hint: "-16 LUFS suits streaming. Higher is louder, with less room for peaks.";
+        minimum: -24;
+        maximum: -10;
+        value <=> App.mixing.target;
+        shown: round(App.mixing.target) + " LUFS";
+    }
+}
+
+component EffectsPage inherits Page {
+    pure function percent(v: float) -> string { round(v * 100) + " %" }
+    pure function db(v: float) -> string { (v > 0 ? "+" : "") + round(v) + " dB" }
+    Hint { text: "Effects change the music on the stream, in the recording and in your monitor. Your voice and jingles stay clean."; }
+    HorizontalLayout {
+        Switch { text: "Equaliser"; checked <=> App.effects.equaliser; }
+        if App.effects.equaliser: Btn { text: "Flat"; clicked => { App.flat(); } }
+    }
+    if App.effects.equaliser: HorizontalLayout {
+        height: 190 * Look.u;
+        for gain[i] in App.bands: VerticalLayout {
+            Text { text: db(gain); color: Look.dim; font-size: 12 * Look.u; horizontal-alignment: center; }
+            Band {
+                value: gain;
+                label: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"][i] + " Hz";
+                moved(v) => { App.set-band(i, v); }
+            }
+            Text {
+                text: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"][i];
+                color: Look.text;
+                font-size: 13 * Look.u;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    if App.effects.equaliser: Amount { label: "Volume before"; hint: "Lower it when raising many bands."; minimum: -12; maximum: 6; value <=> App.effects.preamp; shown: db(App.effects.preamp); }
+    Switch { text: "Bass and treble"; checked <=> App.effects.tone; }
+    if App.effects.tone: Amount { label: "Bass"; minimum: -12; maximum: 12; value <=> App.effects.bass; shown: db(App.effects.bass); }
+    if App.effects.tone: Amount { label: "Treble"; minimum: -12; maximum: 12; value <=> App.effects.treble; shown: db(App.effects.treble); }
+    Switch { text: "Surround"; checked <=> App.effects.surround; }
+    if App.effects.surround: Amount { label: "Width"; hint: "100 % is the original, 0 % is mono."; minimum: 0; maximum: 2; step: 0.05; value <=> App.effects.width; shown: percent(App.effects.width); }
+    Switch { text: "Warm saturation"; checked <=> App.effects.saturation; }
+    if App.effects.saturation: Amount { label: "Drive"; minimum: 0; maximum: 1; step: 0.05; value <=> App.effects.drive; shown: percent(App.effects.drive); }
+    Switch { text: "Reverb"; checked <=> App.effects.reverb; }
+    if App.effects.reverb: Amount { label: "Amount"; minimum: 0; maximum: 1; step: 0.05; value <=> App.effects.echo; shown: percent(App.effects.echo); }
+    if App.effects.reverb: Amount { label: "Room size"; minimum: 0; maximum: 1; step: 0.05; value <=> App.effects.room; shown: percent(App.effects.room); }
+    if App.effects.reverb: Amount { label: "Softness"; minimum: 0; maximum: 1; step: 0.05; value <=> App.effects.damping; shown: percent(App.effects.damping); }
+    Switch { text: "Compressor: brings up quiet passages"; checked <=> App.effects.compressor; }
+    if App.effects.compressor: Amount { label: "Strength"; minimum: 0; maximum: 1; step: 0.05; value <=> App.effects.squeeze; shown: percent(App.effects.squeeze); }
+}
+
+component MicPage inherits Page {
+    Field {
+        label: "Microphone";
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox { horizontal-stretch: 1; model: App.inputs; current-index <=> App.mic.device; }
+            Btn { text: "Refresh"; clicked => { App.refresh-devices(); } }
+        }
+    }
+    Field {
+        label: "Level";
+        hint: "Speak normally: about two thirds is right. Works while the mic is off air.";
+        Meter { height: 10px; level: App.mic-level; }
+    }
+    Amount { label: "Volume"; minimum: -20; maximum: 30; value <=> App.mic.gain; shown: (App.mic.gain > 0 ? "+" : "") + round(App.mic.gain) + " dB"; }
+    Amount { label: "Music while talking"; hint: "How far the music steps back."; minimum: -40; maximum: 0; value <=> App.mic.duck; shown: round(App.mic.duck) + " dB"; }
+    Switch { text: "Jingles turn the music down too"; checked <=> App.mic.jingles-duck; }
+    Switch { text: "Even out loud and quiet speech"; checked <=> App.mic.compressor; }
+    Switch { text: "Remove rumble"; checked <=> App.mic.low-cut; }
+    Switch { text: "Close between words (noisy room)"; checked <=> App.mic.gate; }
+    Switch { text: "Hear myself (only with headphones, slightly delayed)"; checked <=> App.mic.hear; }
+}
+
+component AudioPage inherits Page {
+    Field {
+        label: "Monitor";
+        hint: "Where you hear the show.";
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox { horizontal-stretch: 1; model: App.outputs; current-index <=> App.audio.output; }
+            Btn { text: "Refresh"; clicked => { App.refresh-devices(); } }
+        }
+    }
+    Field {
+        label: "Pre-listening";
+        hint: "Where you hear a track from the queue before anyone else does.";
+        ComboBox { model: App.headphone-names; current-index <=> App.audio.headphones; }
+    }
+    Rectangle { height: 1px; background: Look.line; }
+    Field {
+        label: "Recordings";
+        hint: "MP3 with a tracklist and a cue sheet.";
+        HorizontalLayout {
+            spacing: 8px;
+            Text { horizontal-stretch: 1; text: App.record-folder; color: Look.text; overflow: elide; vertical-alignment: center; }
+            Btn { text: "Change"; clicked => { App.pick-record-folder(); } }
+        }
+    }
+    Field {
+        label: "Quality";
+        ComboBox { model: ["64 kbit/s", "96 kbit/s", "128 kbit/s", "160 kbit/s", "192 kbit/s", "256 kbit/s", "320 kbit/s"]; current-index <=> App.audio.record-kbps; }
+    }
+    Switch { text: "Record every broadcast"; checked <=> App.audio.record-with-stream; }
+}
+
+component Swatch inherits Rectangle {
+    in property <int> scheme;
+    property <bool> chosen: App.style.scheme == root.scheme;
+    width: 78 * Look.u;
+    height: 78 * Look.u;
+    border-radius: 14px;
+    border-width: root.chosen ? 3px : 1px;
+    border-color: root.chosen ? Look.text : Look.line;
+    background: Look.colors(root.scheme, Look.dark).back;
+    clip: true;
+    accessible-role: button;
+    accessible-label: Look.schemes[root.scheme];
+    accessible-checked: root.chosen;
+    accessible-action-default => { App.style.scheme = root.scheme; }
+    for color[i] in [Look.colors(root.scheme, Look.dark).b, Look.colors(root.scheme, Look.dark).live, Look.colors(root.scheme, Look.dark).a]: Rectangle {
+        y: 26 * Look.u - self.height / 2;
+        width: (56 - 17 * i) * Look.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: color;
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 25 * Look.u;
+        background: Look.colors(root.scheme, Look.dark).panel;
+        Text { text: Look.schemes[root.scheme]; color: Look.colors(root.scheme, Look.dark).text; font-size: 13.5 * Look.u; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { App.style.scheme = root.scheme; } }
+}
+
+component LookPage inherits Page {
+    Field {
+        label: "Mode";
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for name[i] in ["Like the system", "Dark", "Light"]: Btn {
+                text: name;
+                active: App.style.mode == i;
+                accent: Look.a;
+                clicked => { App.style.mode = i; }
+            }
+        }
+    }
+    Field {
+        label: "Colours";
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for name[i] in Look.schemes: Swatch { scheme: i; }
+        }
+    }
+    Field {
+        label: "Text size";
+        hint: "Also Ctrl and + or -, back to normal with Ctrl and 0. The largest sizes need a large window.";
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for name[i] in ["Small", "Normal", "Large", "Larger", "Huge"]: Btn {
+                text: name;
+                active: App.style.size == i;
+                accent: Look.a;
+                clicked => { App.style.size = i; }
+            }
+        }
+    }
+    Field {
+        label: "Font";
+        hint: "All fonts installed on this computer. Letters a font lacks come from others.";
+        ComboBox { model: App.fonts; current-index <=> App.style.font; }
+    }
+    Field {
+        label: "Sample";
+        VerticalLayout {
+            spacing: 4px;
+            Heading { text: "Saturday Night Service"; font-size: 24 * Look.u; }
+            Text { text: "Jóga, Весна, 戦場, نسم, 0123456789"; color: Look.text; font-size: 15 * Look.u; }
+        }
+    }
+}
+
+component Link inherits Text {
+    in property <string> url;
+    color: Look.a;
+    font-size: 15 * Look.u;
+    text: root.url;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { Platform.open-url(root.url); }
+    TouchArea { mouse-cursor: pointer; clicked => { Platform.open-url(root.url); } }
+}
+
+component AboutPage inherits Page {
+    HorizontalLayout {
+        spacing: 20px;
+        Image { source: @image-url("../assets/logo.svg"); width: 170 * Look.u; height: self.width; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Heading { text: "Funkturm"; font-size: 44 * Look.u; }
+            Rectangle { height: 5px; border-radius: 2.5px; background: Look.sunset; }
+            Text { text: "Live radio from your living room"; color: Look.text; font-size: 16 * Look.u; }
+            Text { text: "Version " + App.version; color: Look.dim; font-size: 14.5 * Look.u; }
+        }
+    }
+    Field { label: "Source and help"; Link { url: App.homepage; } }
+    Field {
+        label: "Licence";
+        Hint { text: "Free software under the GNU AGPL, version 3. It comes without any warranty."; }
+    }
+    Field {
+        label: "With thanks to";
+        Hint { text: "Funkloch and Felicity by Hamza Rizwan (sound effects), Fraunces (headings, SIL Open Font License), Slint, Symphonia, LAME, Opus and everyone else whose work is in here."; }
+    }
+}
+
+export component SettingsPanel inherits Rectangle {
+    background: Look.shade;
+    TouchArea { clicked => { App.page = -1; } }
+    Rectangle {
+        width: min(940 * Look.u, root.width - 32px);
+        height: min(680 * Look.u, root.height - 32px);
+        background: Look.panel;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Look.line;
+        clip: true;
+        TouchArea { }
+        FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    App.page = -1;
+                    return accept;
+                }
+                reject
+            }
+            HorizontalLayout {
+                Rectangle {
+                    width: 206 * Look.u;
+                    background: Look.back;
+                    Rings { center-x: parent.width / 2; center-y: parent.height; step: 40 * Look.u; }
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        alignment: start;
+                        for name[i] in ["Station", "Mixing", "Effects", "Microphone", "Sound & recording", "Look", "About"]: Btn {
+                            text: name;
+                            active: App.page == i;
+                            accent: Look.a;
+                            clicked => { App.page = i; }
+                        }
+                    }
+                    Btn {
+                        x: 12px;
+                        y: parent.height - self.height - 12px;
+                        width: parent.width - 24px;
+                        text: "Close";
+                        clicked => { App.page = -1; }
+                    }
+                }
+                Rectangle {
+                    if App.page == 0: StationPage { }
+                    if App.page == 1: MixPage { }
+                    if App.page == 2: EffectsPage { }
+                    if App.page == 3: MicPage { }
+                    if App.page == 4: AudioPage { }
+                    if App.page == 5: LookPage { }
+                    if App.page == 6: AboutPage { }
+                }
+            }
+        }
+    }
+}

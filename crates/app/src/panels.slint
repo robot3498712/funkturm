@@ -1,0 +1,307 @@
+import { ListView } from "std-widgets.slint";
+import { App, Btn, Deck, Fader, Heading, Look, Meter, Record, Track } from "types.slint";
+
+export component DeckPanel inherits Rectangle {
+    in property <int> side;
+    property <Deck> deck: App.decks[root.side];
+    property <color> accent: Look.side(root.side);
+    background: Look.panel;
+    border-radius: 16px;
+    border-width: root.deck.on-air ? 2px : 1px;
+    border-color: root.deck.on-air ? root.accent : Look.line;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Record {
+                    width: 54 * Look.u;
+                    label: root.accent;
+                    letter: root.side == 0 ? "A" : "B";
+                    lit: root.deck.playing;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.deck.loaded ? root.deck.title : "Nothing on the platter";
+                    color: root.deck.loaded ? Look.text : Look.dim;
+                    font-size: 18 * Look.u;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.deck.loaded ? root.deck.artist : root.deck.held ? "Next loads one from the queue" : "Add tracks to the queue below";
+                    color: Look.dim;
+                    font-size: 15 * Look.u;
+                    overflow: elide;
+                }
+            }
+            if root.deck.silent: Text {
+                text: "Playing silently";
+                color: Look.warn;
+                font-size: 13.5 * Look.u;
+                vertical-alignment: center;
+            }
+            if root.deck.can-return: VerticalLayout { alignment: center; Btn {
+                text: "Unload";
+                hint: "Put this track back at the front of its queue";
+                clicked => { App.return-to-queue(root.side); }
+            } }
+            if root.deck.loaded: VerticalLayout { alignment: center; Btn {
+                text: "Edit";
+                hint: "Correct artist and title";
+                clicked => { App.edit(root.deck.id); }
+            } }
+        }
+        wave := Rectangle {
+            height: 58px;
+            background: Look.well;
+            border-radius: 9px;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: App.waveforms[root.side];
+                image-fit: fill;
+                colorize: Look.dim.with-alpha(45%);
+            }
+            Rectangle {
+                x: 0;
+                width: parent.width * root.deck.progress;
+                clip: true;
+                Image {
+                    x: 0;
+                    width: wave.width;
+                    height: 100%;
+                    source: App.waveforms[root.side];
+                    image-fit: fill;
+                    colorize: root.accent;
+                }
+            }
+            if root.deck.loaded: Rectangle {
+                x: parent.width * root.deck.progress - 1px;
+                width: 2px;
+                background: Look.text;
+            }
+            TouchArea {
+                enabled: root.deck.loaded;
+                clicked => { App.seek(root.side, self.mouse-x / self.width); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Btn {
+                text: root.deck.playing ? "Pause" : "Play";
+                accent: root.accent;
+                active: root.deck.playing;
+                enabled: root.deck.loaded;
+                min-width: 80 * Look.u;
+                clicked => { App.play-pause(root.side); }
+            }
+            Btn {
+                text: "Next";
+                hint: "Take this track off and load the next one";
+                enabled: root.deck.loaded || root.deck.held;
+                clicked => { App.next(root.side); }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                min-width: 60px;
+                Meter { height: 6px; level: root.deck.level; accent: root.accent; }
+                Fader {
+                    value: root.deck.volume;
+                    accent: root.accent;
+                    label: "Deck volume";
+                    moved(v) => { App.set-deck-volume(root.side, v); }
+                }
+            }
+            Text {
+                text: root.deck.elapsed;
+                color: Look.dim;
+                font-size: 16 * Look.u;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.deck.remaining;
+                color: root.deck.ending ? Look.warn : Look.text;
+                font-size: 21 * Look.u;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                min-width: 72 * Look.u;
+            }
+        }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <int> side;
+    in property <int> index;
+    in property <Track> track;
+    in property <bool> marked;
+    height: 50 * Look.u;
+    background: root.track.selected ? Look.marked : mod(root.index, 2) == 0 ? Look.stripe : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            width: 28 * Look.u;
+            text: root.index + 1;
+            color: Look.side(root.side);
+            font-size: 13.5 * Look.u;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.track.title;
+                color: root.track.error == "" ? Look.text : Look.live;
+                font-size: 15 * Look.u;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.track.error == "" ? root.track.artist : "Cannot be played: " + root.track.error;
+                color: Look.dim;
+                font-size: 13.5 * Look.u;
+                overflow: elide;
+            }
+        }
+        if root.track.guessed: Rectangle {
+            width: 88 * Look.u;
+            Rectangle {
+                height: 23 * Look.u;
+                border-radius: self.height / 2;
+                border-width: 1px;
+                border-color: Look.warn;
+                Text { text: "Check title"; color: Look.warn; font-size: 13 * Look.u; }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { App.edit(root.track.id); }
+                }
+            }
+        }
+        Text {
+            text: root.track.length;
+            color: Look.dim;
+            font-size: 13.5 * Look.u;
+            vertical-alignment: center;
+        }
+    }
+    if root.marked: Rectangle {
+        y: 0;
+        height: 2px;
+        background: Look.text;
+    }
+}
+
+export component QueuePanel inherits Rectangle {
+    in property <int> side;
+    property <[Track]> tracks: App.queues[root.side];
+    property <color> accent: Look.side(root.side);
+    property <int> marker: -1;
+    background: Look.panel;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: drop.has-drag ? root.accent : Look.line;
+    clip: true;
+    function row-at(y: length) -> int {
+        clamp(round((y - list.content-y) / (50 * Look.u)), 0, root.tracks.length)
+    }
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 10px;
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Heading { text: root.side == 0 ? "Queue A" : "Queue B"; }
+                Text { text: App.queue-info[root.side]; color: root.accent; font-size: 13.5 * Look.u; overflow: elide; }
+            }
+            Btn { text: "+ Files"; clicked => { App.pick-files(root.side); } }
+            Btn { text: "+ Folder"; clicked => { App.pick-folder(root.side); } }
+            Btn { text: "Clear"; enabled: root.tracks.length > 0; clicked => { App.clear-queue(root.side); } }
+        }
+        Rectangle { height: 1px; background: Look.line; }
+        drop := DropArea {
+            vertical-stretch: 1;
+            can-drop(event) => {
+                root.marker = root.row-at(event.position.y);
+                return DragAction.move;
+            }
+            dropped(event) => {
+                App.dropped(root.side, root.row-at(event.position.y));
+                return DragAction.move;
+            }
+            if root.tracks.length == 0: Text {
+                text: "Drop audio files or folders here";
+                color: Look.dim;
+                font-size: 16 * Look.u;
+            }
+            keys := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Delete || event.text == Key.Backspace {
+                        App.remove-selected();
+                        return accept;
+                    }
+                    if event.modifiers.control && event.text == "a" {
+                        App.select-all(root.side);
+                        return accept;
+                    }
+                    if event.modifiers.alt && event.text == Key.UpArrow {
+                        App.shift-selected(-1);
+                        return accept;
+                    }
+                    if event.modifiers.alt && event.text == Key.DownArrow {
+                        App.shift-selected(1);
+                        return accept;
+                    }
+                    reject
+                }
+                list := ListView {
+                    for track[index] in root.tracks: ContextMenuArea {
+                        height: 50 * Look.u;
+                        Menu {
+                            MenuItem { title: "Edit artist and title"; activated => { App.edit(track.id); } }
+                            MenuItem { title: "Pre-listen in headphones"; activated => { App.preview(track.id); } }
+                            MenuSeparator { }
+                            MenuItem { title: App.decks[0].playing ? "Put first in queue A" : "Load on deck A"; activated => { App.load(0, track.id); } }
+                            MenuItem { title: App.decks[1].playing ? "Put first in queue B" : "Load on deck B"; activated => { App.load(1, track.id); } }
+                            MenuSeparator { }
+                            MenuItem { title: "Remove selected"; activated => { App.remove-selected(); } }
+                        }
+                        DragArea {
+                            allow-move: true;
+                            data: App.payload;
+                            TouchArea {
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.down {
+                                        keys.focus();
+                                        App.press(root.side, index, event.modifiers.control || event.modifiers.meta, event.modifiers.shift);
+                                    }
+                                }
+                                clicked => { App.release(); }
+                                double-clicked => { App.load(root.side, track.id); }
+                                Row {
+                                    width: 100%;
+                                    side: root.side;
+                                    index: index;
+                                    track: track;
+                                    marked: drop.has-drag && root.marker == index;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

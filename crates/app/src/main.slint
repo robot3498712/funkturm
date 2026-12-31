@@ -1,0 +1,338 @@
+import "../assets/fonts/display.ttf";
+import { LineEdit, Palette } from "std-widgets.slint";
+import { App, Btn, Fader, Heading, Look, Meter, Rings, Track, Deck, Mixing, Effects, Mic, Station, Audio, Air, Style } from "types.slint";
+import { DeckPanel, QueuePanel } from "panels.slint";
+import { SettingsPanel } from "settings.slint";
+export { App, Look, Track, Deck, Mixing, Effects, Mic, Station, Audio, Air, Style }
+
+component TopBar inherits HorizontalLayout {
+    height: 40 * Look.u;
+    spacing: 10px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    Btn {
+        min-width: 132 * Look.u;
+        size: 16 * Look.u;
+        loud: !self.active;
+        accent: Look.live;
+        active: App.air.state == 1 || App.air.state == 2 || App.air.state == 3;
+        text: App.air.state == 1 ? "Connecting…" : App.air.state == 2 ? "ON AIR" : App.air.state == 3 ? "Reconnecting" : "Go live";
+        hint: self.active ? "End the broadcast" : "Go live";
+        clicked => {
+            if self.active {
+                App.ask = 1;
+            } else {
+                App.go-live();
+            }
+        }
+    }
+    Text {
+        text: App.air.state == 0 ? App.station.label : App.station.label + "   " + App.air.time + App.air.listeners;
+        color: Look.dim;
+        font-size: 15 * Look.u;
+        vertical-alignment: center;
+    }
+    Btn {
+        accent: Look.live;
+        active: App.recording;
+        text: App.recording ? "Recording " + App.record-time : "Record";
+        clicked => { App.toggle-recording(); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    Btn {
+        text: "Effects";
+        accent: Look.a;
+        // Lit while something changes the sound of the show.
+        active: App.effects.equaliser || App.effects.tone || App.effects.surround || App.effects.saturation || App.effects.reverb || App.effects.compressor;
+        clicked => { App.page = 2; }
+    }
+    Btn { text: "Settings"; clicked => { App.page = 0; } }
+}
+
+component Message inherits Rectangle {
+    in property <string> text;
+    in property <color> accent;
+    in property <bool> closable;
+    height: 38 * Look.u;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.accent;
+    background: root.accent.with-alpha(12%);
+    HorizontalLayout {
+        padding-left: 12px;
+        Text { horizontal-stretch: 1; text: root.text; color: Look.text; font-size: 14.5 * Look.u; vertical-alignment: center; overflow: elide; }
+        if root.closable: Btn { text: "×"; size: 20 * Look.u; hint: "Close message"; clicked => { App.dismiss(); } }
+    }
+}
+
+component MixerStrip inherits HorizontalLayout {
+    height: 44 * Look.u;
+    spacing: 12px;
+    Btn {
+        text: "Auto mix";
+        accent: Look.a;
+        active: App.mixing.auto;
+        clicked => { App.mixing.auto = !App.mixing.auto; }
+    }
+    Heading { text: "A"; color: Look.a; font-size: 24 * Look.u; vertical-alignment: center; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Fader {
+            value: App.fader;
+            filled: false;
+            accent: App.fader < 0.5 ? Look.a : Look.b;
+            knob: 30 * Look.u;
+            label: "Crossfader";
+            moved(v) => { App.set-fader(v); }
+        }
+    }
+    Heading { text: "B"; color: Look.b; font-size: 24 * Look.u; vertical-alignment: center; }
+    Btn {
+        min-width: 118 * Look.u;
+        text: !App.any-playing ? "Start" : (App.fading ? "Fading to " : "Fade to ") + (App.fade-to == 1 ? "B" : App.fade-to == 0 ? "A" : App.fader > 0.5 ? "A" : "B");
+        hint: App.any-playing ? "Cross over to the other deck now" : "Play the loaded track";
+        enabled: App.fade-to >= 0 && !App.fading;
+        clicked => { App.fade-now(); }
+    }
+}
+
+component TitleStrip inherits HorizontalLayout {
+    height: 36 * Look.u;
+    spacing: 10px;
+    Text {
+        horizontal-stretch: 1;
+        text: App.title == "" ? "All quiet on the dance floor" : (App.air.state == 2 ? "Title sent: " : "Title: ") + App.title + (App.title-note == "" ? "" : "   (" + App.title-note + ")");
+        color: Look.text;
+        font-size: 15 * Look.u;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    custom := LineEdit {
+        width: 310 * Look.u;
+        placeholder-text: "Send another title until the next track";
+        accepted(text) => {
+            App.announce(text);
+            self.text = "";
+        }
+    }
+    Btn {
+        text: "Send";
+        enabled: custom.text != "";
+        clicked => {
+            App.announce(custom.text);
+            custom.text = "";
+        }
+    }
+}
+
+component BottomBar inherits HorizontalLayout {
+    height: 52 * Look.u;
+    spacing: 10px;
+    Btn {
+        height: 52 * Look.u;
+        min-width: 112 * Look.u;
+        size: 17 * Look.u;
+        accent: Look.live;
+        active: App.mic-open;
+        text: App.mic-open ? "MIC ON" : "Mic";
+        hint: "Microphone: click to switch, hold to talk";
+        hold: true;
+        clicked => { App.toggle-mic(); }
+        down => { App.mic-down(); }
+        up => { App.mic-up(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        width: 70 * Look.u;
+        Meter { height: 8px; level: App.mic-level; }
+    }
+    for name[i] in App.jingles: ContextMenuArea {
+        horizontal-stretch: 1;
+        min-width: 50px;
+        max-width: 150 * Look.u;
+        Menu {
+            MenuItem { title: "Choose a jingle"; activated => { App.pick-jingle(i); } }
+            MenuItem { title: "Empty this pad"; enabled: name != ""; activated => { App.clear-jingle(i); } }
+        }
+        Btn {
+            min-width: 0px;
+            y: 8 * Look.u;
+            size: 13.5 * Look.u;
+            text: name == "" ? "+ Jingle" : name;
+            clicked => {
+                if name == "" {
+                    App.pick-jingle(i);
+                } else {
+                    App.jingle(i);
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        width: 100 * Look.u;
+        spacing: 4px;
+        Meter { height: 8px; level: App.level-left; }
+        Meter { height: 8px; level: App.level-right; }
+    }
+    VerticalLayout {
+        alignment: center;
+        width: 120 * Look.u;
+        Text { text: "Monitor"; color: Look.dim; font-size: 13 * Look.u; }
+        Fader { value: App.volume; label: "Monitor volume"; moved(v) => { App.volume = v; } }
+    }
+    VerticalLayout {
+        alignment: center;
+        Btn {
+            text: App.muted ? "Muted here" : "Mute here";
+            hint: "Silence this computer. The stream goes on.";
+            accent: Look.warn;
+            active: App.muted;
+            min-width: 112 * Look.u;
+            clicked => { App.muted = !App.muted; }
+        }
+    }
+}
+
+component Dialog inherits Rectangle {
+    callback cancel();
+    background: Look.shade;
+    TouchArea { clicked => { root.cancel(); } }
+    Rectangle {
+        width: min(540 * Look.u, root.width - 40px);
+        height: body.preferred-height;
+        background: Look.panel;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Look.line;
+        TouchArea { }
+        body := VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            @children
+        }
+    }
+}
+
+component EditDialog inherits Dialog {
+    cancel => { App.edit-id = 0; }
+    Heading { text: "Artist and title"; }
+    Text { text: App.edit-file; color: Look.dim; font-size: 13.5 * Look.u; overflow: elide; }
+    Text { text: "Artist"; color: Look.dim; font-size: 13.5 * Look.u; }
+    artist := LineEdit { text <=> App.edit-artist; accessible-label: "Artist"; accepted => { title.focus(); } }
+    Text { text: "Title"; color: Look.dim; font-size: 13.5 * Look.u; }
+    title := LineEdit { text <=> App.edit-title; accessible-label: "Title"; accepted => { App.save-edit(); } }
+    Text { text: "Only changes what is sent and shown. Your music files stay as they are."; color: Look.dim; font-size: 13.5 * Look.u; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn {
+            text: "Swap";
+            hint: "Swap artist and title";
+            clicked => {
+                root.held = App.edit-artist;
+                App.edit-artist = App.edit-title;
+                App.edit-title = root.held;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Btn { text: "Cancel"; clicked => { root.cancel(); } }
+        Btn { text: "Save"; accent: Look.a; active: true; clicked => { App.save-edit(); } }
+    }
+    property <string> held;
+    init => { artist.focus(); }
+}
+
+component AskDialog inherits Dialog {
+    cancel => { App.ask = 0; }
+    Heading { text: App.ask == 1 ? "End the broadcast?" : "You are still on air"; }
+    Text {
+        text: App.ask == 1 ? "The station goes back to its own programme. The music here keeps playing." : "Closing Funkturm ends your broadcast.";
+        color: Look.dim;
+        font-size: 15 * Look.u;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle { horizontal-stretch: 1; }
+        Btn { text: "Stay on air"; clicked => { root.cancel(); } }
+        Btn { text: App.ask == 1 ? "End it" : "End it and close"; accent: Look.live; active: true; clicked => { App.confirmed(); } }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: App.air.state == 2 ? "Funkturm – on air" : "Funkturm";
+    icon: @image-url("../assets/icon.png");
+    background: Look.back;
+    preferred-width: 1180px;
+    preferred-height: 800px;
+    min-width: 900px;
+    min-height: 620px;
+    default-font-family: Look.font;
+    default-font-size: 14.5 * Look.u;
+    property <int> mode: App.style.mode;
+    function apply-mode() {
+        Palette.color-scheme = root.mode == 0 ? ColorScheme.unknown : root.mode == 1 ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => { root.apply-mode(); }
+    changed mode => { root.apply-mode(); }
+    Rings { }
+    FocusScope {
+        key-pressed(event) => {
+            if event.modifiers.control && event.text == "m" {
+                App.toggle-mic();
+                return accept;
+            }
+            if event.modifiers.control && event.text == "\n" {
+                App.fade-now();
+                return accept;
+            }
+            if event.modifiers.control && (event.text == "+" || event.text == "=") {
+                App.resize-text(1);
+                return accept;
+            }
+            if event.modifiers.control && event.text == "-" {
+                App.resize-text(-1);
+                return accept;
+            }
+            if event.modifiers.control && event.text == "0" {
+                App.resize-text(0);
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            TopBar { }
+            if App.air.state >= 3 && App.air.message != "": Message { text: App.air.message; accent: Look.live; closable: App.air.state == 4; }
+            if App.warning != "": Message { text: App.warning; accent: Look.warn; }
+            if App.notice != "": Message { text: App.notice; accent: Look.warn; closable: true; }
+            HorizontalLayout {
+                spacing: 12px;
+                vertical-stretch: 0;
+                DeckPanel { side: 0; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+                DeckPanel { side: 1; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+            }
+            MixerStrip { }
+            TitleStrip { }
+            HorizontalLayout {
+                spacing: 12px;
+                vertical-stretch: 1;
+                QueuePanel { side: 0; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+                QueuePanel { side: 1; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+            }
+            if App.previewing: HorizontalLayout {
+                height: 36 * Look.u;
+                spacing: 10px;
+                Text { text: "Pre-listening: " + App.preview-title; color: Look.text; font-size: 14.5 * Look.u; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Fader { value: App.preview-progress; draggable: false; label: "Position"; moved(v) => { App.seek-preview(v); } }
+                Btn { text: "Stop"; clicked => { App.stop-preview(); } }
+            }
+            BottomBar { }
+        }
+    }
+    if App.page >= 0: SettingsPanel { }
+    if App.edit-id != 0: EditDialog { }
+    if App.ask != 0: AskDialog { }
+}

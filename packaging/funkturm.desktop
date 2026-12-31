@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Funkturm
+Comment=Live radio from your computer
+Exec=funkturm %F
+Icon=funkturm
+Categories=AudioVideo;Audio;
+MimeType=audio/flac;audio/mpeg;audio/ogg;audio/opus;audio/x-wav;audio/mp4;audio/aac;

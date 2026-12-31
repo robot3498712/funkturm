@@ -1,0 +1,630 @@
+import { Palette } from "std-widgets.slint";
+
+export struct Track {
+    id: int,
+    artist: string,
+    title: string,
+    guessed: bool,
+    length: string,
+    error: string,
+    selected: bool,
+}
+
+export struct Deck {
+    id: int,
+    loaded: bool,
+    playing: bool,
+    on-air: bool,
+    artist: string,
+    title: string,
+    elapsed: string,
+    remaining: string,
+    ending: bool,
+    progress: float,
+    level: float,
+    volume: float,
+    can-return: bool,
+    // Emptied by hand and waiting.
+    held: bool,
+    silent: bool,
+}
+
+export struct Mixing {
+    auto: bool,
+    fade: float,
+    curve: int,
+    trim: bool,
+    normalise: bool,
+    target: float,
+}
+
+export struct Effects {
+    equaliser: bool,
+    tone: bool,
+    surround: bool,
+    saturation: bool,
+    reverb: bool,
+    compressor: bool,
+    preamp: float,
+    bass: float,
+    treble: float,
+    width: float,
+    drive: float,
+    echo: float,
+    room: float,
+    damping: float,
+    squeeze: float,
+}
+
+export struct Mic {
+    device: int,
+    gain: float,
+    duck: float,
+    low-cut: bool,
+    gate: bool,
+    compressor: bool,
+    hear: bool,
+    jingles-duck: bool,
+}
+
+export struct Station {
+    label: string,
+    // 0 Icecast, 1 Shoutcast
+    kind: int,
+    host: string,
+    port: string,
+    mount: string,
+    user: string,
+    password: string,
+    tls: bool,
+    show: string,
+    description: string,
+    genre: string,
+    website: string,
+    public: bool,
+    // 0 MP3, 1 Ogg Opus
+    format: int,
+    kbps: int,
+    // Filled in by a preset; the label and the hint say what the description is used for.
+    preset: bool,
+    description-label: string,
+    description-hint: string,
+    digits: bool,
+    mp3-only: bool,
+}
+
+export struct Style {
+    // 0 like the system, 1 dark, 2 light
+    mode: int,
+    scheme: int,
+    // 0 is the app's own choice
+    font: int,
+    size: int,
+}
+
+export struct Audio {
+    output: int,
+    headphones: int,
+    record-kbps: int,
+    record-with-stream: bool,
+}
+
+export struct Air {
+    // 0 off, 1 connecting, 2 on air, 3 waiting to reconnect, 4 failed
+    state: int,
+    time: string,
+    listeners: string,
+    message: string,
+}
+
+export global App {
+    in property <[[Track]]> queues;
+    in property <[string]> queue-info: ["", ""];
+    in property <[Deck]> decks;
+    in property <[image]> waveforms;
+    in property <data-transfer> payload;
+    in property <float> fader;
+    in property <bool> fading;
+    // Deck the fade button leads to, -1 for none
+    in property <int> fade-to;
+    in property <bool> any-playing;
+    in property <float> level-left;
+    in property <float> level-right;
+    in property <string> title;
+    // Set where the station will show something else than was sent.
+    in property <string> title-note;
+    in property <Air> air;
+    in property <string> warning;
+    in property <string> notice;
+    in property <bool> recording;
+    in property <string> record-time;
+    in property <string> record-folder;
+    in property <bool> mic-open;
+    in property <float> mic-level;
+    in property <bool> previewing;
+    in property <string> preview-title;
+    in property <float> preview-progress;
+    in property <[string]> jingles;
+    in property <[string]> outputs;
+    in property <[string]> headphone-names;
+    in property <[string]> inputs;
+    in property <[string]> stations;
+    in property <[string]> qualities;
+    in property <[string]> fonts;
+    in property <string> version;
+    in property <string> homepage;
+    in property <[float]> bands;
+    in property <string> test-result;
+    in property <bool> testing;
+
+    in-out property <int> station-index;
+    in-out property <Station> station;
+    in-out property <Mixing> mixing;
+    in-out property <Effects> effects;
+    in-out property <Mic> mic;
+    in-out property <Audio> audio;
+    in-out property <Style> style;
+    in-out property <float> volume: 1;
+    in-out property <bool> muted;
+
+    // -1 closed
+    in-out property <int> page: -1;
+    in-out property <int> edit-id;
+    in-out property <string> edit-artist;
+    in-out property <string> edit-title;
+    in-out property <string> edit-file;
+    // 0 nothing, 1 end the broadcast, 2 close the app
+    in-out property <int> ask;
+
+    callback play-pause(side: int);
+    callback next(side: int);
+    callback return-to-queue(side: int);
+    callback seek(side: int, at: float);
+    callback set-deck-volume(side: int, volume: float);
+    callback set-fader(position: float);
+    callback fade-now();
+    callback pick-files(side: int);
+    callback pick-folder(side: int);
+    callback press(side: int, row: int, control: bool, shift: bool);
+    callback release();
+    callback select-all(side: int);
+    callback remove-selected();
+    callback clear-queue(side: int);
+    callback shift-selected(by: int);
+    callback dropped(side: int, row: int);
+    callback load(side: int, id: int);
+    callback edit(id: int);
+    callback save-edit();
+    callback preview(id: int);
+    callback stop-preview();
+    callback seek-preview(at: float);
+    callback go-live();
+    callback stop-live();
+    callback confirmed();
+    callback toggle-recording();
+    callback pick-record-folder();
+    callback toggle-mic();
+    callback mic-down();
+    callback mic-up();
+    callback jingle(pad: int);
+    callback pick-jingle(pad: int);
+    callback clear-jingle(pad: int);
+    callback announce(text: string);
+    callback add-station(kind: int);
+    callback pick-preset();
+    callback resize-text(by: int);
+    callback remove-station();
+    callback select-station(index: int);
+    callback test-station();
+    callback set-band(band: int, gain: float);
+    callback flat();
+    callback refresh-devices();
+    callback dismiss();
+}
+
+struct Colors {
+    back: color,
+    panel: color,
+    row: color,
+    hover: color,
+    well: color,
+    line: color,
+    text: color,
+    dim: color,
+    a: color,
+    b: color,
+    live: color,
+    warn: color,
+}
+
+export global Look {
+    in property <int> scheme;
+    property <color> ink: Palette.foreground;
+    out property <bool> dark: root.ink.to-hsv().value > 0.5;
+    // Text size, and with it everything that holds text.
+    in property <float> zoom: 1;
+    // Empty: the app's own choice.
+    in property <string> font;
+    out property <[string]> schemes: ["Funk", "Disco", "Lounge", "Smoke", "Mint"];
+    out property <length> u: 1px * root.zoom;
+    out property <string> display: root.font == "" ? "Funkturm Display" : root.font;
+    property <[Colors]> darks: [
+        { back: #1d0829, panel: #2b0f38, row: #3a1749, hover: #4d215c, well: #12041b, line: #5a2b6b, text: #fff1dc, dim: #d3b2cc, a: #ffb23b, b: #ff6aa8, live: #ff4a3d, warn: #ffe08a },
+        { back: #0b1030, panel: #141b45, row: #1f2858, hover: #2c3772, well: #060a20, line: #37437f, text: #f1f3ff, dim: #aeb6e4, a: #3de8ff, b: #ff7ae4, live: #ff4f64, warn: #ffd25e },
+        { back: #10211f, panel: #18302d, row: #22403b, hover: #2f554d, well: #0a1614, line: #376057, text: #fbf1dd, dim: #b6ccc0, a: #ff9a4d, b: #5fe0c0, live: #ff5a4f, warn: #f6d365 },
+        { back: #141414, panel: #1f1f1f, row: #2b2b2b, hover: #3a3a3a, well: #0b0b0b, line: #464646, text: #f5f5f5, dim: #b8b8b8, a: #ecc766, b: #93caff, live: #ff5750, warn: #ffb454 },
+        { back: #10161d, panel: #19212a, row: #222d38, hover: #2f3e4c, well: #0b1015, line: #35424f, text: #f2f5f8, dim: #abb8c5, a: #60e1c2, b: #b5a2ff, live: #ff5468, warn: #f2c46d }
+    ];
+    property <[Colors]> lights: [
+        { back: #fbe6c8, panel: #fff8ec, row: #f9e4c4, hover: #f3d2a6, well: #f1dab8, line: #dcb98a, text: #35102e, dim: #76465f, a: #a85000, b: #b81f63, live: #cc2a1e, warn: #8a5a00 },
+        { back: #e6eaff, panel: #f9faff, row: #dfe4fc, hover: #ccd5f8, well: #d8defa, line: #b5c0ec, text: #151a40, dim: #515a90, a: #00709c, b: #a81f96, live: #cc2140, warn: #845c00 },
+        { back: #e3ede1, panel: #f8fbf5, row: #d9e7d8, hover: #c6dac7, well: #d1e1d2, line: #a6c3af, text: #14302a, dim: #47695f, a: #a84800, b: #00705a, live: #c62a20, warn: #7c5a00 },
+        { back: #ebebeb, panel: #fbfbfb, row: #e3e3e3, hover: #d3d3d3, well: #dddddd, line: #bababa, text: #1a1a1a, dim: #565656, a: #7d5a00, b: #1d62a0, live: #c5261f, warn: #8a5200 },
+        { back: #e6edf0, panel: #f9fbfc, row: #dde6eb, hover: #cad8df, well: #d4dfe5, line: #afc1cc, text: #14202a, dim: #4c5f6d, a: #007359, b: #6040c4, live: #c8233a, warn: #835800 }
+    ];
+    public pure function colors(scheme: int, dark: bool) -> Colors {
+        dark ? root.darks[scheme] : root.lights[scheme]
+    }
+    property <Colors> now: root.colors(root.scheme, root.dark);
+    out property <color> back: root.now.back;
+    out property <color> panel: root.now.panel;
+    out property <color> row: root.now.row;
+    out property <color> hover: root.now.hover;
+    out property <color> well: root.now.well;
+    out property <color> line: root.now.line;
+    out property <color> text: root.now.text;
+    out property <color> dim: root.now.dim;
+    out property <color> a: root.now.a;
+    out property <color> b: root.now.b;
+    out property <color> live: root.now.live;
+    out property <color> warn: root.now.warn;
+    // On top of a and b.
+    out property <color> on: root.dark ? #1a0a14 : white;
+    out property <color> marked: root.panel.mix(root.a, 0.72);
+    out property <color> stripe: root.row.with-alpha(45%);
+    out property <color> shade: #0a0410c8;
+    out property <brush> sunset: @linear-gradient(90deg, root.b 0%, root.live 55%, root.a 100%);
+    pure public function side(side: int) -> color {
+        side == 0 ? a : b
+    }
+}
+
+export component Heading inherits Text {
+    color: Look.text;
+    font-family: Look.display;
+    font-size: 19 * Look.u;
+    font-weight: 800;
+}
+
+// A record. It does not turn: that draws the eye away from everything else.
+export component Record inherits Rectangle {
+    in property <color> label;
+    in property <string> letter;
+    in property <bool> lit: true;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: #17070f;
+    border-width: max(1px, self.width / 22);
+    border-color: root.lit ? root.label : root.label.with-alpha(45%);
+    for ring in [0.80, 0.66]: Rectangle {
+        width: root.width * ring;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: #ffffff2e;
+    }
+    Rectangle {
+        width: root.width * 0.52;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.lit ? root.label : #3a2233;
+        if root.letter != "": Text {
+            text: root.letter;
+            color: root.lit ? Look.on : #fff1dc;
+            font-family: Look.display;
+            font-size: root.width * 0.38;
+            font-weight: 800;
+        }
+        if root.letter == "": Rectangle {
+            width: root.width * 0.13;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #17070f;
+        }
+    }
+}
+
+// The sun going down behind the tower.
+export component Rings inherits Rectangle {
+    in property <length> center-x: self.width * 0.8;
+    in property <length> center-y: 0px;
+    in property <length> step: 62 * Look.u;
+    // How much of the background stays.
+    in property <float> faint: Look.dark ? 0.80 : 0.70;
+    clip: true;
+    for color[i] in [Look.line, Look.b.mix(Look.line, 0.45), Look.b, Look.live, Look.a.mix(Look.live, 0.45)]: Rectangle {
+        x: root.center-x - self.width / 2;
+        y: root.center-y - self.width / 2;
+        width: root.step * 2 * (5 - i);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Look.back.mix(color, root.faint);
+    }
+}
+
+export component Switch inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    height: max(26 * Look.u, label.preferred-height);
+    horizontal-stretch: 1;
+    accessible-role: switch;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; }
+    HorizontalLayout {
+        spacing: 11 * Look.u;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42 * Look.u;
+                height: 23 * Look.u;
+                border-radius: self.height / 2;
+                background: root.checked ? Look.a : Look.well;
+                border-width: focus.has-focus ? 2px : 1px;
+                border-color: focus.has-focus ? Look.text : root.checked ? Look.a : Look.line;
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 3 * Look.u : 3 * Look.u;
+                    width: 17 * Look.u;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.checked ? Look.on : Look.dim;
+                    animate x { duration: 110ms; easing: ease-out; }
+                }
+            }
+        }
+        label := Text { text: root.text; color: Look.text; font-size: 14.5 * Look.u; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.checked = !root.checked;
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; } }
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <color> accent: Look.dim;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <length> size: 14.5 * Look.u;
+    // The one button that matters most.
+    in property <bool> loud;
+    in property <string> hint;
+    // Reports press and release of the mouse instead of clicks.
+    in property <bool> hold;
+    callback clicked;
+    callback down;
+    callback up;
+    min-width: max(36 * Look.u, label.preferred-width + 28 * Look.u);
+    preferred-width: self.min-width;
+    height: 36 * Look.u;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: focus.has-focus ? Look.text : root.active || root.loud ? root.accent : Look.line;
+    background: root.active ? root.accent : root.loud ? Look.sunset : touch.has-hover && root.enabled ? Look.hover : Look.row;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.hint == "" ? root.text : root.hint;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: root.active || root.loud ? Look.on : Look.text;
+        font-size: root.size;
+        font-family: root.loud || root.active ? Look.display : Look.font;
+        font-weight: root.active || root.loud ? 800 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        width: parent.width - 14px;
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if !root.hold {
+                root.clicked();
+            }
+        }
+        pointer-event(event) => {
+            if root.hold && event.button == PointerEventButton.left {
+                if event.kind == PointerEventKind.down {
+                    root.down();
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    root.up();
+                }
+            }
+        }
+    }
+}
+
+export component Meter inherits Rectangle {
+    // Peak as a factor; shown from -48 to 0 dB.
+    in property <float> level;
+    in property <color> accent: Look.a;
+    property <float> shown: self.level <= 0.004 ? 0 : clamp(1 + 20 * self.level.log(10) / 48, 0, 1);
+    background: Look.well;
+    border-radius: self.height / 2;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * root.shown;
+        clip: true;
+        Rectangle { x: 0; width: root.width; background: Look.sunset; }
+    }
+}
+
+// The value belongs to the caller: it follows `moved`.
+export component Fader inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in property <float> step: 0;
+    in property <float> value;
+    property <float> at: clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1);
+    property <float> nudge: max(0.05, root.step / (root.maximum - root.minimum));
+    in property <color> accent: Look.a;
+    // Fills from the left like a volume, or only shows a knob like a crossfader.
+    in property <bool> filled: true;
+    in property <bool> draggable: true;
+    in property <string> label;
+    callback moved(value: float);
+    in property <length> knob: 19 * Look.u;
+    property <length> travel: self.width - self.knob;
+    function set(at: float) {
+        let value = root.minimum + clamp(at, 0, 1) * (root.maximum - root.minimum);
+        root.moved(root.step == 0 ? value : round(value / root.step) * root.step);
+    }
+    height: root.knob + 4px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.at * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { root.set(root.at + root.nudge); }
+    accessible-action-decrement => { root.set(root.at - root.nudge); }
+    Rectangle {
+        x: root.knob / 2;
+        width: root.travel;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Look.line;
+        if root.filled: Rectangle {
+            x: 0;
+            width: parent.width * root.at;
+            border-radius: 2px;
+            background: root.accent;
+        }
+    }
+    Record {
+        x: root.travel * root.at;
+        width: root.knob;
+        label: touch.has-hover || touch.pressed || focus.has-focus ? Look.text : root.accent;
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.set(root.at + root.nudge);
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.set(root.at - root.nudge);
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.set((self.mouse-x - root.knob / 2) / root.travel);
+            }
+        }
+        moved => {
+            if root.draggable {
+                root.set((self.mouse-x - root.knob / 2) / root.travel);
+            }
+        }
+        scroll-event(event) => {
+            root.set(root.at + (event.delta-y > 0 ? root.nudge : -root.nudge));
+            accept
+        }
+    }
+}
+
+// A band of the equaliser: upright, with zero in the middle.
+export component Band inherits Rectangle {
+    in property <float> limit: 12;
+    in property <float> value;
+    in property <string> label;
+    callback moved(value: float);
+    property <length> knob: 21 * Look.u;
+    property <length> travel: self.height - self.knob;
+    function set(value: float) {
+        root.moved(round(clamp(value, -root.limit, root.limit)));
+    }
+    function point(y: length) {
+        root.set(root.limit * (1 - 2 * (y - root.knob / 2) / root.travel));
+    }
+    min-width: root.knob;
+    vertical-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-value-minimum: -root.limit;
+    accessible-value-maximum: root.limit;
+    accessible-action-increment => { root.set(root.value + 1); }
+    accessible-action-decrement => { root.set(root.value - 1); }
+    Rectangle { width: 5px; height: root.travel; border-radius: 2.5px; background: Look.line; }
+    Rectangle {
+        y: root.height / 2 - (root.value > 0 ? self.height : 0px);
+        width: 5px;
+        height: root.travel / 2 * abs(root.value) / root.limit;
+        background: root.value > 0 ? Look.a : Look.b;
+    }
+    Record {
+        y: root.travel * (1 - root.value / root.limit) / 2;
+        width: root.knob;
+        label: touch.has-hover || touch.pressed || focus.has-focus ? Look.text : root.value < 0 ? Look.b : Look.a;
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.RightArrow {
+                root.set(root.value + 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.LeftArrow {
+                root.set(root.value - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.point(self.mouse-y);
+            }
+        }
+        moved => { root.point(self.mouse-y); }
+        double-clicked => { root.set(0); }
+        scroll-event(event) => {
+            root.set(root.value + (event.delta-y > 0 ? 1 : -1));
+            accept
+        }
+    }
+}

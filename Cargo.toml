@@ -1,0 +1,28 @@
+[workspace]
+members = ["crates/core", "crates/app"]
+resolver = "3"
+
+# Decoding and mixing are too slow without optimisation, even for trying things out.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+strip = true
+lto = "off"
+
+# For distribution: smaller, but takes several times longer. See devtools/package.ps1.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+# Mostly code generated from the interface: large, slow to compile and never the bottleneck.
+[profile.release.package.funkturm]
+opt-level = "s"
+codegen-units = 16
+
+[profile.dist.package.funkturm]
+opt-level = "s"
