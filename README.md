@@ -1,6 +1,10 @@
+<img src="crates/app/assets/logo.svg" width="128" alt="Funkturm logo">
+
 # Funkturm
 
 Live radio from your computer: two decks, two queues, a microphone and a stream to your station. Works with Icecast and Shoutcast servers.
+
+Pictures and a guide are in the [wiki](https://github.com/robot3498712/funkturm/wiki).
 
 ## Your first show
 
