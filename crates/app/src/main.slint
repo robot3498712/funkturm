@@ -53,6 +53,9 @@ component Message inherits Rectangle {
     in property <string> text;
     in property <color> accent;
     in property <bool> closable;
+    in property <bool> countdown;
+    callback dismiss();
+    dismiss => { App.dismiss(); }
     height: 38 * Look.u;
     border-radius: 12px;
     border-width: 1px;
@@ -60,8 +63,20 @@ component Message inherits Rectangle {
     background: root.accent.with-alpha(12%);
     HorizontalLayout {
         padding-left: 12px;
-        Text { horizontal-stretch: 1; text: root.text; color: Look.text; font-size: 14.5 * Look.u; vertical-alignment: center; overflow: elide; }
-        if root.closable: Btn { text: "×"; size: 20 * Look.u; hint: "Close message"; clicked => { App.dismiss(); } }
+        padding-top: 1 * Look.u;
+        padding-right: 1 * Look.u;
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Look.text;
+            font-size: 14.5 * Look.u;
+            vertical-alignment: center;
+            wrap: root.countdown ? word-wrap : no-wrap;
+            overflow: elide;
+        }
+        if root.countdown: Btn { text: "Stay on air"; clicked => { App.stay-on-air(); } }
+        if root.closable: Btn { text: "×"; size: 20 * Look.u; hint: "Close message"; clicked => { root.dismiss(); } }
     }
 }
 
@@ -255,7 +270,13 @@ component AskDialog inherits Dialog {
     HorizontalLayout {
         spacing: 8px;
         Rectangle { horizontal-stretch: 1; }
-        Btn { text: "Stay on air"; clicked => { root.cancel(); } }
+        Btn {
+            text: "Stay on air";
+            clicked => {
+                if App.countdown > 0 { App.stay-on-air(); }
+                root.cancel();
+            }
+        }
         Btn { text: App.ask == 1 ? "End it" : "End it and close"; accent: Look.live; active: true; clicked => { App.confirmed(); } }
     }
 }
@@ -306,7 +327,17 @@ export component MainWindow inherits Window {
             spacing: 10px;
             TopBar { }
             if App.air.state >= 3 && App.air.message != "": Message { text: App.air.message; accent: Look.live; closable: App.air.state == 4; }
-            if App.warning != "": Message { text: App.warning; accent: Look.warn; }
+            if App.warning != "" || App.countdown > 0: Message {
+                countdown: App.countdown > 0;
+                text: self.countdown ? "Your listeners hear silence. The broadcast ends in " + App.countdown + " s" : App.warning;
+                accent: Look.warn;
+            }
+            if App.ended-idle: Message {
+                text: "The broadcast ended because nothing was playing.";
+                accent: Look.warn;
+                closable: true;
+                dismiss => { App.ended-idle = false; }
+            }
             if App.notice != "": Message { text: App.notice; accent: Look.warn; closable: true; }
             HorizontalLayout {
                 spacing: 12px;

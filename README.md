@@ -22,6 +22,7 @@ With **Auto mix** on, Funkturm crosses over to the next track by itself and take
 ## Good to know
 
 - **Mute here** silences only your computer. Your listeners keep hearing the show.
+- When nothing plays and the mic is off, the broadcast ends by itself after 15 seconds, or a minute if you have only just gone live. A countdown warns you, and **Stay on air** stops it. Quiet passages never end the show.
 - **Check title** marks tracks without proper tags, where artist and title come from the file name. Click it to correct them. Your music files are never changed.
 - Tracks are measured in the background and played equally loud. Silence at the start and end is skipped. Both can be switched off under Mixing.
 - If the connection drops, Funkturm reconnects by itself while the music plays on.

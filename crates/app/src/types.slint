@@ -135,6 +135,8 @@ export global App {
     in property <string> title-note;
     in property <Air> air;
     in property <string> warning;
+    in property <int> countdown;
+    in-out property <bool> ended-idle;
     in property <string> notice;
     in property <bool> recording;
     in property <string> record-time;
@@ -201,6 +203,7 @@ export global App {
     callback go-live();
     callback stop-live();
     callback confirmed();
+    callback stay-on-air();
     callback toggle-recording();
     callback pick-record-folder();
     callback toggle-mic();

@@ -2,6 +2,7 @@
 
 mod drops;
 mod forms;
+mod idle;
 mod store;
 
 use funkturm_core::{
@@ -69,6 +70,7 @@ struct Desk {
     next_device_try: Instant,
     broadcast: Option<Broadcast>,
     on_air_since: Option<Instant>,
+    idle: idle::Idle,
     recording: Option<Recording>,
     recording_for_stream: bool,
     shown_revision: Option<u64>,
@@ -256,6 +258,7 @@ impl Desk {
             next_device_try: now,
             broadcast: None,
             on_air_since: None,
+            idle: idle::Idle::default(),
             recording: None,
             recording_for_stream: false,
             shown_revision: None,
@@ -684,6 +687,7 @@ impl Desk {
     }
 
     fn end_broadcast(&mut self) {
+        self.idle = idle::Idle::default();
         self.on_air_since = None;
         if let Some(broadcast) = self.broadcast.take() {
             broadcast.stop();
@@ -791,7 +795,7 @@ impl Desk {
         let app = App::get(&ui);
         self.read_forms(&ui);
         self.check_devices(&app);
-        self.show_air(&app);
+        let connected = self.show_air(&app);
 
         let show = self.show.show();
         let revision = show.revision;
@@ -883,8 +887,22 @@ impl Desk {
             let length = preview.length().unwrap_or(1).max(1);
             app.set_preview_progress(preview.position() as f32 / length as f32);
         }
+        let countdown = self.idle.tick(
+            Instant::now(),
+            connected,
+            playing,
+            show.jingle_playing(),
+            show.mic.open,
+        );
         drop(show);
 
+        if countdown == Some(0) {
+            self.end_broadcast();
+            app.set_ask(0);
+            app.set_ended_idle(true);
+            self.show_air(&app);
+        }
+        app.set_countdown(countdown.unwrap_or_default() as i32);
         app.set_level_left(self.levels[0]);
         app.set_level_right(self.levels[1]);
         app.set_mic_level(if self.mic.is_some() {
@@ -918,12 +936,17 @@ impl Desk {
         self.warn(&app);
     }
 
-    fn show_air(&mut self, app: &App) {
+    fn show_air(&mut self, app: &App) -> Option<Instant> {
         let mut air = Air::default();
+        let mut connected = None;
+        if self.broadcast.is_some() {
+            app.set_ended_idle(false);
+        }
         match self.broadcast.as_ref().map(Broadcast::state) {
             None => (),
             Some(State::Connecting) => air.state = 1,
             Some(State::OnAir { since }) => {
+                connected = Some(since);
                 self.on_air_since.get_or_insert(since);
                 air.state = 2;
             }
@@ -957,6 +980,7 @@ impl Desk {
         app.set_recording(self.recording.is_some());
         app.set_record_time(clock(self.recording.as_ref().map_or(0, Recording::seconds)));
         app.set_record_folder(self.record_folder().to_string_lossy().as_ref().into());
+        connected
     }
 
     fn warn(&mut self, app: &App) {
@@ -967,7 +991,9 @@ impl Desk {
             .broadcast
             .as_ref()
             .is_some_and(Broadcast::falling_behind);
-        let text = if self.live() && self.quiet_since.elapsed() > Duration::from_secs(8) {
+        let text = if (self.idle.staying && app.get_air().state == 2)
+            || (self.live() && self.quiet_since.elapsed() > Duration::from_secs(8))
+        {
             "Your listeners hear silence"
         } else if self.live() && behind {
             "Your internet connection is too slow for this quality. Lower it in the station settings."
@@ -1190,6 +1216,7 @@ fn connect(ui: &MainWindow, desk: &Shared) {
     });
     on!(on_go_live, |desk| desk.go_live());
     on!(on_stop_live, |desk| desk.end_broadcast());
+    on!(on_stay_on_air, |desk| desk.idle.staying = true);
     on!(on_confirmed, |desk| {
         desk.end_broadcast();
         if let Some(ui) = desk.ui.upgrade() {

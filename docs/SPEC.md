@@ -88,7 +88,9 @@ Order can be changed, each can be switched off, presets can be saved: preamp, 10
 
 - Mute here: silences only the local sound card; the button shows clearly that the stream continues.
 - Record the show (as sent), with a tracklist as text and `.cue`.
-- Warnings: silence on air (default 10 s), clipping, encoder or network falling behind.
+- Warn after 8 s of low audio on air, even during playback. Also warn about clipping and the encoder or network falling behind.
+- On air with both decks stopped or paused, no jingle and the mic closed, end the broadcast after 15 s (count down from 7 s). Before the first playback or open mic, allow 60 s (count down from 15 s). Pre-listening does not count. **Stay on air** suspends the timer until playback or an open mic. Reconnecting restarts the idle period and preserves the first-play status.
+- An automatic end stops a linked recording like a manual end, clears either broadcast confirmation, keeps the window open and shows the reason until dismissed.
 - Listen to the real station stream for checking.
 - Jingle buttons, playing over the music with optional ducking.
 - On-air time.
