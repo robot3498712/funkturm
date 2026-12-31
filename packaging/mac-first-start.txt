@@ -1,0 +1,7 @@
+Funkturm for the Mac is experimental: it is built and started automatically, but hardly anyone has used it yet.
+
+1. Drag Funkturm onto Applications.
+2. Start it. macOS says that it cannot check the app, because Funkturm is not registered with Apple.
+3. Open System Settings, Privacy & Security, scroll down and click "Open Anyway". This is needed only once.
+
+Please report what does not work: https://github.com/robot3498712/funkturm/issues

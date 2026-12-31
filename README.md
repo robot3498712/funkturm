@@ -8,7 +8,7 @@ Pictures and a guide are in the [wiki](https://github.com/robot3498712/funkturm/
 
 ## Your first show
 
-1. Windows: unpack the zip and start `funkturm.exe`; nothing needs to be installed. Windows may warn about an unknown publisher the first time: **More info**, then **Run anyway**. Linux: make the `.AppImage` file executable (in its properties, or `chmod +x`) and start it. It runs on Ubuntu 22.04, Debian 12 and anything newer. To have Funkturm in your application menu, unpack the `.tar.gz` instead and run `install.sh`.
+1. Windows: unpack the zip and start `funkturm.exe`; nothing needs to be installed. Windows may warn about an unknown publisher the first time: **More info**, then **Run anyway**. Linux: make the `.AppImage` file executable (in its properties, or `chmod +x`) and start it. It runs on Ubuntu 22.04, Debian 12 and anything newer. To have Funkturm in your application menu, unpack the `.tar.gz` instead and run `install.sh`. Mac: see below.
 2. If your station offers a preset file, drop it on the window: it fills in the server for you. Otherwise open **Settings** and enter the address, mount point and password your station gave you. **Test connection** checks them without going on air.
 3. Drag music files or folders into a queue, or use **+ Files** and **+ Folder**.
 4. Press **Play** on a deck, then **Go live**.
@@ -18,6 +18,12 @@ With **Auto mix** on, Funkturm crosses over to the next track by itself and take
 - Once you have crossed over completely, the old track is done and the deck gets its next one. In between, both play and you can go back.
 - **Next** throws the loaded track out. **Unload** puts a track nobody has heard back at the front of its queue; the deck then stays empty until you load a track or press **Next**.
 - Played tracks do not come back by themselves. After a restart the track that was on air waits where it stopped.
+
+## On a Mac
+
+The Mac version is **experimental**: it is built and started automatically, but nobody has yet tried sound, microphone or a real broadcast with it. It needs macOS 11 or later, on Apple or Intel chips. Reports are welcome.
+
+Open the `.dmg` and drag Funkturm onto Applications. macOS refuses the first start, because Funkturm is not registered with Apple: open **System Settings, Privacy & Security** and click **Open Anyway**. In the shortcuts below, use Cmd instead of Ctrl.
 
 ## Good to know
 
@@ -43,7 +49,7 @@ With **Auto mix** on, Funkturm crosses over to the next track by itself and take
 
 Plays FLAC, MP3, Opus, Ogg Vorbis, WAV, AIFF, AAC, M4A and ALAC.
 
-Queues and settings are kept in your user profile (`%APPDATA%\Funkturm` on Windows, `~/.config/Funkturm` on Linux), passwords in the password store of your system.
+Queues and settings are kept in your user profile (`%APPDATA%\Funkturm` on Windows, `~/.config/Funkturm` on Linux, `~/Library/Application Support/Funkturm` on a Mac), passwords in the password store of your system.
 
 ## Building it
 

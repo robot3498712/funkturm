@@ -1,6 +1,6 @@
 # Funkturm: specification
 
-A small cross-platform desktop app for live radio DJs: two queues, a mixer, and a stream to an Icecast or Shoutcast server. It knows no station by name: what is special about one comes from a preset file ([PRESETS.md](PRESETS.md)). Licence: AGPL-3.0-only. Rust, UI in Slint. Windows first, then Linux; macOS should keep compiling but is untested.
+A small cross-platform desktop app for live radio DJs: two queues, a mixer, and a stream to an Icecast or Shoutcast server. It knows no station by name: what is special about one comes from a preset file ([PRESETS.md](PRESETS.md)). Licence: AGPL-3.0-only. Rust, UI in Slint. Windows first, then Linux; macOS is experimental: built, tested and started by GitHub only.
 
 ## Structure
 

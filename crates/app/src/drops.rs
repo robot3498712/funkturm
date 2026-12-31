@@ -28,7 +28,14 @@ pub fn pointer_x(window: &Window) -> Option<f64> {
     ))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+pub fn pointer_x(window: &Window) -> Option<f64> {
+    let point = objc2_app_kit::NSEvent::mouseLocation();
+    // Points, while the window counts pixels.
+    Some(point.x * window.scale_factor() - f64::from(window.inner_position().ok()?.x))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn pointer_x(_: &Window) -> Option<f64> {
     None
 }

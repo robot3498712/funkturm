@@ -62,9 +62,9 @@ Slint 1.19.1's winit backend does not translate OS file events into Slint DropAr
 
 ## Packages
 
-GitHub builds them: `.github/workflows/build.yml` runs the tests on Windows and Linux for every push and pull request. Started by hand it also makes the packages, to download from the run. A tag such as `v0.2.4`, matching the version in `crates/app/Cargo.toml`, puts them into a draft release that you check and publish.
+GitHub builds them: `.github/workflows/build.yml` runs the tests on Windows, Linux and a Mac for every push and pull request. Started by hand it also makes the packages, to download from the run. A tag such as `v0.2.4`, matching the version in `crates/app/Cargo.toml`, puts them into a draft release that you check and publish.
 
-`devtools/package.ps1` makes the Windows zip here, in `dist/`. `devtools/package.sh` makes the AppImage and the tar.gz in an Ubuntu 22.04 container; the command is at its top. The Linux program needs at least the glibc of the system it is built on, which is why that system is an old one. `devtools/smoke.sh` starts a Linux package on an invisible screen and takes a picture. Never build packages with the `png` feature: it contains the test hooks.
+`devtools/package.ps1` makes the Windows zip here, in `dist/`. `devtools/package.sh` makes the AppImage and the tar.gz in an Ubuntu 22.04 container; the command is at its top. The Linux program needs at least the glibc of the system it is built on, which is why that system is an old one. `devtools/package-mac.sh` makes the disk image on a Mac, signed only for itself, so that macOS asks before the first start. `devtools/smoke.sh` starts a Linux package on an invisible screen and takes a picture; `devtools/smoke-mac.sh` does so on a Mac. Never build packages with the `png` feature: it contains the test hooks.
 
 The AppImage holds only the program and three keyboard libraries that some desktops lack. Everything else it needs is part of every desktop, and `package.sh` stops if that changes. The actions, the AppImage runtime and Rust are pinned to exact versions: update them on purpose.
 
