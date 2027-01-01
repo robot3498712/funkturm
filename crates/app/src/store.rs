@@ -5,13 +5,14 @@ use funkturm_core::{
     broadcast::Station,
     effects,
     engine::Cache,
-    mic,
+    mic, preset,
     queue::Entry,
     show::{Mixing, Show},
     tags::Tags,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
+    collections::HashMap,
     ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
@@ -79,6 +80,15 @@ pub struct Settings {
     pub jingles: Vec<Option<PathBuf>>,
     pub look: Look,
     pub window: Option<Place>,
+}
+
+impl Settings {
+    pub fn import_preset(&mut self, file: preset::Preset, passwords: &mut HashMap<String, String>) {
+        self.station = preset::add(&mut self.stations, file.station);
+        if !file.password.is_empty() {
+            passwords.insert(self.stations[self.station].id.clone(), file.password);
+        }
+    }
 }
 
 impl Default for Settings {
@@ -300,8 +310,8 @@ pub fn password(station: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn set_password(station: &str, password: &str) -> Result<(), String> {
-    let result = secret(station).and_then(|e| {
+pub fn set_password(station: &str, password: &str) -> keyring::Result<()> {
+    secret(station).and_then(|e| {
         if password.is_empty() {
             match e.delete_credential() {
                 Err(keyring::Error::NoEntry) => Ok(()),
@@ -310,8 +320,44 @@ pub fn set_password(station: &str, password: &str) -> Result<(), String> {
         } else {
             e.set_password(password)
         }
-    });
-    result.map_err(|e| e.to_string())
+    })
+}
+
+#[test]
+fn preset_passwords_stay_with_their_station_and_out_of_settings() {
+    let mut settings = Settings::default();
+    let mut passwords = HashMap::new();
+    let file = |host: &str, extra: &str| {
+        preset::parse(&format!(
+            r#"{{"funkturm_station":1,"name":"Test","host":"{host}"{extra}}}"#
+        ))
+        .unwrap()
+    };
+    settings.import_preset(
+        file("localhost", r#","password":"first-secret""#),
+        &mut passwords,
+    );
+    let id = settings.stations[0].id.clone();
+    assert!(passwords[&id] == "first-secret");
+    settings.import_preset(
+        file("localhost", r#","password":"new-secret""#),
+        &mut passwords,
+    );
+    for extra in ["", r#","password":"""#] {
+        settings.import_preset(file("localhost", extra), &mut passwords);
+        assert!(passwords[&id] == "new-secret");
+    }
+    settings.import_preset(file("127.0.0.1", ""), &mut passwords);
+    assert_eq!(settings.station, 1);
+    assert!(!passwords.contains_key(&settings.stations[1].id));
+    settings.import_preset(
+        file("127.0.0.1", r#","password":"other-secret""#),
+        &mut passwords,
+    );
+    assert!(passwords[&settings.stations[1].id] == "other-secret");
+    assert!(passwords[&id] == "new-secret");
+    let json = serde_json::to_string(&settings).unwrap();
+    assert!(!json.contains("password") && !json.contains("-secret"));
 }
 
 #[test]

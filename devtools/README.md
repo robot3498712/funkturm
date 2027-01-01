@@ -30,7 +30,7 @@ If a local Icecast answers on port 18000 (`wsl.exe -d Debian --exec bash /mnt/c/
 
 The app plays three tracks with Japanese, Icelandic and Arabic names, goes live while muted and records. A listener connection saves what arrives as `devtools/local/live.mp3`; the window is saved as `live.png`.
 
-The `png` feature is for tests only: it reads the `FUNKTURM_SNAPSHOT`, `FUNKTURM_PAGE`, `FUNKTURM_PLAY`, `FUNKTURM_WAIT`, `FUNKTURM_MOUSE` (a path to press and drag along, `x,y x,y`) and `FUNKTURM_PASSWORD` variables and never touches the password store. Build releases without it. `FUNKTURM_DATA` moves the settings folder in every build.
+The `png` feature is for tests only. It reads `FUNKTURM_SNAPSHOT`, `FUNKTURM_PAGE`, `FUNKTURM_PLAY`, `FUNKTURM_WAIT`, `FUNKTURM_MOUSE` (a path to press and drag along, `x,y x,y`) and `FUNKTURM_PASSWORD` and never touches the password store. To test a local preset's own password, pass the preset as an argument and set `FUNKTURM_GO_LIVE=1` instead of `FUNKTURM_PASSWORD`. Build releases without this feature. `FUNKTURM_DATA` moves the settings folder in every build.
 
 `devtools/shots.py` takes pictures of the window with given settings, several at once. `devtools/place.py` moves the real window, closes it and checks that it comes back in the same place.
 

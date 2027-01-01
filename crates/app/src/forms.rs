@@ -134,7 +134,7 @@ pub fn read_mic(m: &Mic) -> mic::Settings {
     }
 }
 
-pub fn station(s: &broadcast::Station, password: &str) -> Station {
+pub fn station(s: &broadcast::Station) -> Station {
     let extras = s.extras.clone().unwrap_or_default();
     Station {
         label: s.label.as_str().into(),
@@ -143,7 +143,6 @@ pub fn station(s: &broadcast::Station, password: &str) -> Station {
         port: slint::format!("{}", s.port),
         mount: s.mount.as_str().into(),
         user: s.user.as_str().into(),
-        password: password.into(),
         tls: s.tls,
         show: s.show.as_str().into(),
         description: s.description.as_str().into(),

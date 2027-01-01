@@ -60,7 +60,9 @@ Encodings: MP3 (CBR 64 to 320) and, for Icecast, Ogg Opus. AAC is not planned (e
 
 Titles: MP3 -> `/admin/metadata?mode=updinfo&mount=...&charset=UTF-8&song=...` (Icecast) or `/admin.cgi?mode=updinfo&pass=...&song=...` (Shoutcast). Ogg -> new logical stream with new comments. Title updates are delayed so they match what is heard at the server as well as possible, and are sent on their own thread.
 
-Passwords live in the operating system's credential store, never in the settings file or logs. If there is none, ask once per session.
+Passwords live in the operating system's credential store, never in settings, sessions or logs. If saving fails, tell the DJ and keep the password for this session.
+
+A personal version 1 preset can supply a password. Public presets must omit it. A non-empty password replaces the one for the same station and works immediately for testing and going live. An empty or missing password leaves the existing one alone. A different protocol, host, port, mount or encryption setting creates a separate station with only the password from the new file. Importing opens the station settings and tells the DJ whether they can go live or what is missing. End the broadcast before importing.
 
 A dropped connection reconnects by itself with growing delays (1 s to 30 s) while the show plays on; the title is sent again after reconnecting. Clear messages: wrong password, mount in use by another DJ, wrong mount, server full, not reachable.
 

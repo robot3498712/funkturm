@@ -76,6 +76,7 @@ struct File {
     port: u16,
     mount: String,
     user: String,
+    password: serde_json::Value,
     tls: bool,
     kbps: u16,
     opus: bool,
@@ -99,6 +100,7 @@ impl Default for File {
             port: s.port,
             mount: s.mount,
             user: s.user,
+            password: "".into(),
             tls: s.tls,
             kbps: s.kbps,
             opus: s.opus,
@@ -118,20 +120,43 @@ pub fn is_preset(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("funkturm") || e.eq_ignore_ascii_case("json"))
 }
 
-pub fn read(path: &Path) -> Result<Station> {
+/// Keep the password out of the saved station and its Debug output.
+pub struct Preset {
+    pub station: Station,
+    pub password: String,
+}
+
+pub fn read(path: &Path) -> Result<Preset> {
     if std::fs::metadata(path)?.len() > 64 * 1024 {
         return Err("this is not a station preset".into());
     }
     parse(&std::fs::read_to_string(path).map_err(|_| "this is not a station preset")?)
 }
 
-fn parse(text: &str) -> Result<Station> {
-    let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("this is not a station preset, or it has a mistake ({e})"))?;
+pub fn parse(text: &str) -> Result<Preset> {
+    let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
+        format!(
+            "please check the preset near line {}, column {}",
+            e.line(),
+            e.column()
+        )
+    })?;
     match file.funkturm_station {
         1 => (),
         0 => return Err("this is not a station preset".into()),
         _ => return Err("this preset needs a newer version of Funkturm".into()),
+    }
+    let serde_json::Value::String(password) = file.password else {
+        return Err("put the password in double quotes in the preset file".into());
+    };
+    if password.chars().count() > 300
+        || password
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(
+            "use a password of up to 300 characters on one line, without control characters".into(),
+        );
     }
     let texts = [
         &file.name,
@@ -156,7 +181,7 @@ fn parse(text: &str) -> Result<Station> {
         return Err("this preset lacks the station's name or server".into());
     }
     let kbps = file.extras.max_kbps.map_or(file.kbps, |m| m.min(file.kbps));
-    Ok(Station {
+    let station = Station {
         label: file.name,
         host: file.host,
         port: file.port,
@@ -172,12 +197,13 @@ fn parse(text: &str) -> Result<Station> {
         public: file.public,
         extras: Some(file.extras),
         ..Station::new(file.protocol)
-    })
+    };
+    Ok(Preset { station, password })
 }
 
 /// Adds the station, or renews the one for the same server: what the DJ filled in stays, and the
 /// saved password never goes to another address. Returns its place in the list.
-pub fn add(stations: &mut Vec<Station>, new: Station) -> usize {
+pub fn add(stations: &mut Vec<Station>, mut new: Station) -> usize {
     let same = |s: &Station| {
         (s.kind, s.host.trim(), s.port, s.mount.trim(), s.tls)
             == (
@@ -197,6 +223,10 @@ pub fn add(stations: &mut Vec<Station>, new: Station) -> usize {
         old.opus &= most.is_none();
         old.extras = new.extras;
         return i;
+    }
+    // Two files opened together can get the same clock-based password key.
+    while stations.iter().any(|s| s.id == new.id) {
+        new.id.push('x');
     }
     // An untouched entry from the first start makes room.
     if let [only] = &stations[..]
@@ -222,7 +252,7 @@ mod tests {
 
     #[test]
     fn fills_in_a_station() {
-        let s = parse(EXAMPLE).unwrap();
+        let s = parse(EXAMPLE).unwrap().station;
         assert_eq!(
             (s.label.as_str(), s.port, s.kbps),
             ("Radio Ünicode 🎧", 8000, 192)
@@ -267,17 +297,34 @@ mod tests {
     }
 
     #[test]
+    fn refuses_invalid_passwords_without_repeating_them() {
+        for value in [
+            "1234567",
+            "null",
+            "false",
+            r#""private\nline""#,
+            r#""private\u0000""#,
+            r#""private\u2028""#,
+            &format!(r#""private{}""#, "x".repeat(300)),
+        ] {
+            let text = EXAMPLE.replace("\"kbps\"", &format!(r#""password":{value},"kbps""#));
+            let error = parse(&text).err().unwrap().to_string();
+            assert!(!error.contains("private") && !error.contains(value));
+        }
+    }
+
+    #[test]
     fn renews_only_the_same_server() {
         let mut list = vec![Station::default()];
-        assert_eq!(add(&mut list, parse(EXAMPLE).unwrap()), 0);
+        assert_eq!(add(&mut list, parse(EXAMPLE).unwrap().station), 0);
         assert_eq!(list.len(), 1);
         list[0].show = "Mine".into();
         let id = list[0].id.clone();
-        assert_eq!(add(&mut list, parse(EXAMPLE).unwrap()), 0);
+        assert_eq!(add(&mut list, parse(EXAMPLE).unwrap().station), 0);
         assert_eq!((list[0].show.as_str(), &list[0].id), ("Mine", &id));
         let moved = Station {
             host: "elsewhere.example".into(),
-            ..parse(EXAMPLE).unwrap()
+            ..parse(EXAMPLE).unwrap().station
         };
         assert_eq!(add(&mut list, moved), 1);
         assert_ne!(list[1].id, id);
@@ -285,7 +332,7 @@ mod tests {
 
     #[test]
     fn notes_about_titles() {
-        let t = parse(EXAMPLE).unwrap().extras.unwrap().titles;
+        let t = parse(EXAMPLE).unwrap().station.extras.unwrap().titles;
         assert_eq!(t.note("Björk - Jóga"), None);
         assert_eq!(
             t.note("A & B - Song [Remaster]").unwrap(),

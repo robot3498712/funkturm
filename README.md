@@ -9,7 +9,7 @@ Pictures and a guide are in the [wiki](https://github.com/robot3498712/funkturm/
 ## Your first show
 
 1. Windows: unpack the zip and start `funkturm.exe`; nothing needs to be installed. Windows may warn about an unknown publisher the first time: **More info**, then **Run anyway**. Linux: make the `.AppImage` file executable (in its properties, or `chmod +x`) and start it. It runs on Ubuntu 22.04, Debian 12 and anything newer. To have Funkturm in your application menu, unpack the `.tar.gz` instead and run `install.sh`. Mac: see below.
-2. If your station offers a preset file, drop it on the window: it fills in the server for you. Otherwise open **Settings** and enter the address, mount point and password your station gave you. **Test connection** checks them without going on air.
+2. If your station gives you a preset, drop it on the window. Funkturm tells you what you still need to fill in. A personal preset can include your password. Keep that file private. Otherwise enter your station's details under **Settings, Station**. **Test connection** checks them without going on air.
 3. Drag music files or folders into a queue, or use **+ Files** and **+ Folder**.
 4. Press **Play** on a deck, then **Go live**.
 

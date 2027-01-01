@@ -73,7 +73,6 @@ export struct Station {
     port: string,
     mount: string,
     user: string,
-    password: string,
     tls: bool,
     show: string,
     description: string,
@@ -167,6 +166,7 @@ export global App {
 
     in-out property <int> station-index;
     in-out property <Station> station;
+    in-out property <string> station-password;
     in-out property <Mixing> mixing;
     in-out property <Effects> effects;
     in-out property <Mic> mic;
@@ -177,6 +177,7 @@ export global App {
 
     in-out property <bool> forms-changed: true;
     changed station => { root.forms-changed = true; }
+    changed station-password => { root.forms-changed = true; }
     changed mixing => { root.forms-changed = true; }
     changed effects => { root.forms-changed = true; }
     changed mic => { root.forms-changed = true; }

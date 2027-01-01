@@ -37,6 +37,14 @@ const SETTINGS: &str = "settings.json";
 /// Factors for the text sizes on offer; the second is normal.
 const SIZES: [f32; 5] = [0.88, 1., 1.15, 1.3, 1.5];
 
+fn missing_for_live(station: &broadcast::Station, password: &str) -> Option<String> {
+    station.problem().or_else(|| {
+        password
+            .is_empty()
+            .then(|| "Enter the DJ password in the station settings".into())
+    })
+}
+
 struct Desk {
     ui: slint::Weak<MainWindow>,
     /// Its threads stop when it is dropped.
@@ -451,13 +459,19 @@ impl Desk {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = App::get(&ui);
         match preset::read(path) {
-            Ok(station) => {
+            Ok(file) => {
                 self.read_forms(&ui);
-                let label = station.label.clone();
-                self.settings.station = preset::add(&mut self.settings.stations, station);
+                self.settings.import_preset(file, &mut self.passwords);
+                // A password alone can change without changing the saved settings.
+                self.save_due = Some(Instant::now() + Duration::from_secs(2));
                 self.show_stations(&app);
                 app.set_page(0);
-                app.set_test_result(slint::format!("{label} is set up. Fill in what is left."));
+                let station = &self.settings.stations[self.settings.station];
+                let message = match missing_for_live(station, app.get_station_password().as_str()) {
+                    Some(problem) => format!("Preset added. {problem}."),
+                    None => "Preset added. You can go live.".into(),
+                };
+                app.set_test_result(message.into());
             }
             Err(e) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -514,7 +528,8 @@ impl Desk {
         let qualities: Vec<_> = qualities.map(|k| slint::format!("{k} kbit/s")).collect();
         app.set_qualities(ModelRc::new(VecModel::from(qualities)));
         let password = self.password(&station.id);
-        app.set_station(forms::station(&station, &password));
+        app.set_station(forms::station(&station));
+        app.set_station_password(password.into());
         app.set_test_result("".into());
     }
 
@@ -572,13 +587,11 @@ impl Desk {
         let form = app.get_station();
         let station = &mut s.stations[s.station];
         forms::read_station(&form, station);
-        let id = station.id.clone();
-        if self
-            .passwords
-            .get(&id)
-            .is_some_and(|p| *p != form.password.as_str())
+        let password = app.get_station_password();
+        if let Some(cached) = self.passwords.get_mut(&station.id)
+            && *cached != password.as_str()
         {
-            self.passwords.insert(id, form.password.to_string());
+            *cached = password.to_string();
             self.save_due = Some(Instant::now() + Duration::from_secs(2));
         }
 
@@ -638,11 +651,9 @@ impl Desk {
                 continue;
             };
             if store::password(&station.id) != *new
-                && let Err(e) = store::set_password(&station.id, new)
+                && store::set_password(&station.id, new).is_err()
             {
-                notice = Some(format!(
-                    "The password could not be stored, so you will have to enter it again next time: {e}"
-                ));
+                notice = Some("Your computer couldn't save the password. You can still use it until you close Funkturm.".into());
             }
         }
         if let Some(text) = notice {
@@ -733,10 +744,7 @@ impl Desk {
     fn go_live(&mut self) {
         let station = self.settings.stations[self.settings.station].clone();
         let password = self.password(&station.id);
-        let missing = station.problem().or(password
-            .is_empty()
-            .then(|| "Enter the DJ password in the station settings".into()));
-        if let Some(text) = missing {
+        if let Some(text) = missing_for_live(&station, &password) {
             self.notice(&text);
             if let Some(ui) = self.ui.upgrade() {
                 App::get(&ui).set_page(0);
@@ -1416,6 +1424,7 @@ fn connect(ui: &MainWindow, desk: &Shared) {
         let station = desk.settings.stations[desk.settings.station].clone();
         let password = desk.password(&station.id);
         App::get(&ui).set_testing(true);
+        App::get(&ui).set_test_result("".into());
         let weak = desk.ui.clone();
         thread::spawn(move || {
             let text = match (station.problem(), station.test(&password)) {
@@ -1424,8 +1433,12 @@ fn connect(ui: &MainWindow, desk: &Shared) {
                 (None, Ok(())) => "Everything is right. You can go live.".into(),
             };
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                App::get(&ui).set_testing(false);
-                App::get(&ui).set_test_result(text.into());
+                let app = App::get(&ui);
+                app.set_testing(false);
+                // A preset may have replaced the station while the test was running.
+                if app.get_test_result().is_empty() {
+                    app.set_test_result(text.into());
+                }
             });
         });
     });
@@ -1549,11 +1562,13 @@ fn snapshot(ui: &MainWindow, desk: &Shared) -> Option<[Timer; 3]> {
             }
         }
         if let Ok(password) = std::env::var("FUNKTURM_PASSWORD") {
-            let id = desk.settings.stations[0].id.clone();
+            let id = desk.settings.stations[desk.settings.station].id.clone();
             desk.passwords.insert(id, password);
             if let Some(ui) = desk.ui.upgrade() {
                 desk.show_stations(&App::get(&ui));
             }
+            desk.go_live();
+        } else if std::env::var_os("FUNKTURM_GO_LIVE").is_some() {
             desk.go_live();
         }
     });

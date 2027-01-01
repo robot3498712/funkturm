@@ -86,7 +86,7 @@ component StationPage inherits Page {
     }
     Field {
         label: "Add";
-        hint: "Your station may offer a preset file that fills in most of this. You can also drop it on the window.";
+        hint: "Drop a preset on the window to set up a station. Keep files with a password private.";
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -113,7 +113,7 @@ component StationPage inherits Page {
     Field {
         label: "DJ password";
         hint: "Kept in the password store of your computer, not in the settings file.";
-        LineEdit { text <=> App.station.password; input-type: password; }
+        LineEdit { text <=> App.station-password; input-type: password; }
     }
     if App.station.description-label == "": Field {
         label: "Description";
