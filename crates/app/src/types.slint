@@ -20,8 +20,6 @@ export struct Deck {
     elapsed: string,
     remaining: string,
     ending: bool,
-    progress: float,
-    level: float,
     volume: float,
     can-return: bool,
     // Emptied by hand and waiting.
@@ -94,6 +92,7 @@ export struct Station {
 }
 
 export struct Style {
+    graphics-chip: bool,
     // 0 like the system, 1 dark, 2 light
     mode: int,
     scheme: int,
@@ -121,13 +120,20 @@ export global App {
     in property <[[Track]]> queues;
     in property <[string]> queue-info: ["", ""];
     in property <[Deck]> decks;
-    in property <[image]> waveforms;
+    in property <bool> software;
+    in property <[[int]]> waveforms;
+    pure callback wave-image([int], int, float) -> image;
+    pure callback record-image(int, float, color, bool, bool) -> image;
     in property <data-transfer> payload;
     in property <float> fader;
     in property <bool> fading;
     // Deck the fade button leads to, -1 for none
     in property <int> fade-to;
     in property <bool> any-playing;
+    in property <float> progress-a;
+    in property <float> progress-b;
+    in property <float> level-a;
+    in property <float> level-b;
     in property <float> level-left;
     in property <float> level-right;
     in property <string> title;
@@ -168,6 +174,16 @@ export global App {
     in-out property <Style> style;
     in-out property <float> volume: 1;
     in-out property <bool> muted;
+
+    in-out property <bool> forms-changed: true;
+    changed station => { root.forms-changed = true; }
+    changed mixing => { root.forms-changed = true; }
+    changed effects => { root.forms-changed = true; }
+    changed mic => { root.forms-changed = true; }
+    changed audio => { root.forms-changed = true; }
+    changed style => { root.forms-changed = true; }
+    changed volume => { root.forms-changed = true; }
+    changed muted => { root.forms-changed = true; }
 
     // -1 closed
     in-out property <int> page: -1;
@@ -306,10 +322,17 @@ export component Record inherits Rectangle {
     in property <bool> lit: true;
     height: self.width;
     border-radius: self.width / 2;
-    background: #17070f;
-    border-width: max(1px, self.width / 22);
+    background: App.software ? transparent : #17070f;
+    border-width: App.software ? 0px : max(1px, self.width / 22);
     border-color: root.lit ? root.label : root.label.with-alpha(45%);
+    if App.software: Image {
+        width: root.width;
+        height: self.width;
+        image-fit: fill;
+        source: App.record-image(round(root.width / 1phx), 1px / 1phx, root.label, root.lit, root.letter == "");
+    }
     for ring in [0.80, 0.66]: Rectangle {
+        visible: !App.software;
         width: root.width * ring;
         height: self.width;
         border-radius: self.width / 2;
@@ -320,7 +343,7 @@ export component Record inherits Rectangle {
         width: root.width * 0.52;
         height: self.width;
         border-radius: self.width / 2;
-        background: root.lit ? root.label : #3a2233;
+        background: App.software ? transparent : root.lit ? root.label : #3a2233;
         if root.letter != "": Text {
             text: root.letter;
             color: root.lit ? Look.on : #fff1dc;
@@ -328,7 +351,7 @@ export component Record inherits Rectangle {
             font-size: root.width * 0.38;
             font-weight: 800;
         }
-        if root.letter == "": Rectangle {
+        if !App.software && root.letter == "": Rectangle {
             width: root.width * 0.13;
             height: self.width;
             border-radius: self.width / 2;
@@ -471,18 +494,16 @@ export component Btn inherits Rectangle {
 }
 
 export component Meter inherits Rectangle {
-    // Peak as a factor; shown from -48 to 0 dB.
+    // Fraction of the bar from -48 to 0 dB.
     in property <float> level;
     in property <color> accent: Look.a;
-    property <float> shown: self.level <= 0.004 ? 0 : clamp(1 + 20 * self.level.log(10) / 48, 0, 1);
     background: Look.well;
     border-radius: self.height / 2;
-    clip: true;
     Rectangle {
         x: 0;
-        width: parent.width * root.shown;
+        width: parent.width * root.level;
         clip: true;
-        Rectangle { x: 0; width: root.width; background: Look.sunset; }
+        Rectangle { x: 0; width: root.width; border-radius: root.border-radius; background: Look.sunset; }
     }
 }
 

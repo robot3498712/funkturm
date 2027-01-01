@@ -48,7 +48,15 @@ pub struct Engine {
 
 impl Engine {
     /// `scanned` is told about every new result so that it can be kept for next time.
-    pub fn start(mut cache: Cache, scanned: impl Fn(u64, &Analysis) + Send + 'static) -> Self {
+    pub fn start(cache: Cache, scanned: impl Fn(u64, &Analysis) + Send + 'static) -> Self {
+        Self::start_loading(move || (cache, scanned))
+    }
+
+    /// Reading a large scan log must not hold up the window or the mixer.
+    pub fn start_loading<F>(load: impl FnOnce() -> (Cache, F) + Send + 'static) -> Self
+    where
+        F: Fn(u64, &Analysis) + Send + 'static,
+    {
         let show = Arc::new(Mutex::new(Show::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let mixer = {
@@ -62,6 +70,7 @@ impl Engine {
             thread::Builder::new()
                 .name("scanner".into())
                 .spawn(move || {
+                    let (mut cache, scanned) = load();
                     while !stop.load(Relaxed) {
                         let next = lock(&show).next_unscanned().map(|e| (e.id, e.path.clone()));
                         let Some((id, path)) = next else {
@@ -132,7 +141,8 @@ fn mix(show: &Mutex<Show>, stop: &AtomicBool) {
             lock(show).render(&mut block);
             made += BLOCK as u64;
         } else {
-            thread::sleep(Duration::from_millis(4));
+            let next = Duration::from_secs_f64(made as f64 / RATE as f64);
+            thread::sleep(next.saturating_sub(start.elapsed()));
         }
     }
 }

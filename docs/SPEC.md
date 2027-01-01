@@ -8,7 +8,7 @@ Cargo workspace:
 - `crates/core` (`funkturm-core`): decoding, tags, loudness, mixer, effects, encoders, server clients. No UI dependency. Testable without a sound card.
 - `crates/app` (`funkturm`): Slint UI, settings, glue. The release is one executable.
 
-Main crates: symphonia and libopus (decoding), lofty (tags), cpal (sound devices), LAME (MP3), ebur128, rubato, rtrb, rustls, keyring, rfd, Slint with the OpenGL renderer (its Skia renderer does not link with the Visual Studio 2022 tools in use).
+Main crates: symphonia and libopus (decoding), lofty (tags), cpal (sound devices), LAME (MP3), ebur128, rubato, rtrb, rustls, keyring, rfd, Slint with software and OpenGL drawing.
 
 ## Audio path
 
@@ -19,6 +19,8 @@ The programme bus feeds two independent consumers:
 2. **Local monitor**: monitor volume and **Mute here** -> sound card.
 
 The engine renders on its own thread, paced by a monotonic clock, in 32-bit float stereo at 44.1 kHz. The monitor adapts to the sound card's clock with a small adaptive resampler or drift correction, so neither drift nor unplugging the card disturbs the stream. Pre-listen (cue) goes to a second, optional sound device and never to the programme.
+
+The mixer waits for the next 10 ms block. Silence keeps the same timing, look-ahead and device buffer fill as music. The scanner reads cached results on its own thread.
 
 ## Decks and queues
 
@@ -73,8 +75,11 @@ Funk, sleaze and platform boots, related to Funkloch: sunset rings from plum to 
 - Five colour schemes, each for dark and light mode; both are tables in `types.slint`. The mode can follow the system.
 - All text and everything holding text scales with `Look.u`; five sizes.
 - Any installed font can replace both fonts of the app.
+- Windows and Linux draw in software by default, macOS uses OpenGL: in software it would redraw the whole window for every change. **Settings, Look, Draw with the graphics chip** changes this for the next start. The choice is saved as `look.graphics_chip`. An explicit `SLINT_BACKEND` takes precedence. If the graphics driver fails at startup, the app restarts in software without changing the saved choice.
+- Software drawing fits waveform bars to the physical pixels of the window and smooths the edges of the records at the current display scale.
 - The main window does not carry the app's name. That, version, source and credits are on the About page.
 - Window size, position and maximised state are remembered; a window whose screen is gone comes back on the main screen.
+- Meters, fades and playback positions are checked every 40 ms. Deck progress and meter bars move in physical pixels. On Windows a minimised window skips drawing while the show, warnings, timers and saving continue. The current state is ready when the window returns.
 
 ## Mic
 

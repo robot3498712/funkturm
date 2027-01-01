@@ -34,6 +34,15 @@ impl Limiter {
     }
 
     pub fn process(&mut self, block: &mut [Frame]) {
+        // At unity with no new peaks the limiter is just a delay line.
+        if self.release == 1.
+            && block.len() >= LOOKAHEAD
+            && block.as_flattened().iter().all(|s| s.abs() <= self.ceiling)
+        {
+            block.rotate_right(LOOKAHEAD);
+            block[..LOOKAHEAD].swap_with_slice(self.delay.make_contiguous());
+            return;
+        }
         // Recovers about 63 % in 100 ms.
         const RECOVER: f32 = 1. / (RATE as f32 * 0.1);
         for frame in block {
@@ -111,6 +120,22 @@ mod tests {
         for (a, b) in input.iter().zip(&out[LOOKAHEAD..]) {
             assert!((a[0] - b[0]).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn block_delay_matches_sample_processing_across_a_peak() {
+        let mut block: Vec<_> = (0..2205).map(|i| [i as f32 / 5000.; 2]).collect();
+        block[882][0] = 2.;
+        let mut reference = block.clone();
+        let mut limiter = Limiter::new(-1.);
+        for frame in &mut reference {
+            limiter.process(std::slice::from_mut(frame));
+        }
+        let mut limiter = Limiter::new(-1.);
+        for part in block.chunks_mut(441) {
+            limiter.process(part);
+        }
+        assert_eq!(block, reference);
     }
 
     #[test]

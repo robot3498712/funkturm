@@ -142,6 +142,7 @@ component TitleStrip inherits HorizontalLayout {
 }
 
 component BottomBar inherits HorizontalLayout {
+    out property <length> meter-width: left.width;
     height: 52 * Look.u;
     spacing: 10px;
     Btn {
@@ -188,7 +189,7 @@ component BottomBar inherits HorizontalLayout {
         alignment: center;
         width: 100 * Look.u;
         spacing: 4px;
-        Meter { height: 8px; level: App.level-left; }
+        left := Meter { height: 8px; level: App.level-left; }
         Meter { height: 8px; level: App.level-right; }
     }
     VerticalLayout {
@@ -291,6 +292,10 @@ export component MainWindow inherits Window {
     min-height: 620px;
     default-font-family: Look.font;
     default-font-size: 14.5 * Look.u;
+    out property <length> meter-a: a.meter-width;
+    out property <length> meter-b: b.meter-width;
+    out property <length> wave-width: a.wave-width;
+    out property <length> programme-width: bottom.meter-width;
     property <int> mode: App.style.mode;
     function apply-mode() {
         Palette.color-scheme = root.mode == 0 ? ColorScheme.unknown : root.mode == 1 ? ColorScheme.dark : ColorScheme.light;
@@ -342,8 +347,8 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 spacing: 12px;
                 vertical-stretch: 0;
-                DeckPanel { side: 0; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
-                DeckPanel { side: 1; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+                a := DeckPanel { side: 0; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+                b := DeckPanel { side: 1; horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
             }
             MixerStrip { }
             TitleStrip { }
@@ -360,7 +365,7 @@ export component MainWindow inherits Window {
                 Fader { value: App.preview-progress; draggable: false; label: "Position"; moved(v) => { App.seek-preview(v); } }
                 Btn { text: "Stop"; clicked => { App.stop-preview(); } }
             }
-            BottomBar { }
+            bottom := BottomBar { }
         }
     }
     if App.page >= 0: SettingsPanel { }

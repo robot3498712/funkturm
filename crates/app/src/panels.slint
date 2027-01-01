@@ -3,6 +3,9 @@ import { App, Btn, Deck, Fader, Heading, Look, Meter, Record, Track } from "type
 
 export component DeckPanel inherits Rectangle {
     in property <int> side;
+    out property <length> meter-width: meter.width;
+    out property <length> wave-width: wave.width;
+    property <float> progress: root.side == 0 ? App.progress-a : App.progress-b;
     property <Deck> deck: App.decks[root.side];
     property <color> accent: Look.side(root.side);
     background: Look.panel;
@@ -58,32 +61,34 @@ export component DeckPanel inherits Rectangle {
             } }
         }
         wave := Rectangle {
+            property <image> bars: App.wave-image(App.waveforms[root.side], App.software ? round(self.width / 1phx) : 0, 1px / 1phx);
             height: 58px;
             background: Look.well;
             border-radius: 9px;
             clip: true;
             Image {
+                x: 0;
                 width: 100%;
                 height: 100%;
-                source: App.waveforms[root.side];
+                source: wave.bars;
                 image-fit: fill;
                 colorize: Look.dim.with-alpha(45%);
             }
             Rectangle {
                 x: 0;
-                width: parent.width * root.deck.progress;
+                width: parent.width * root.progress;
                 clip: true;
                 Image {
                     x: 0;
                     width: wave.width;
                     height: 100%;
-                    source: App.waveforms[root.side];
+                    source: wave.bars;
                     image-fit: fill;
                     colorize: root.accent;
                 }
             }
             if root.deck.loaded: Rectangle {
-                x: parent.width * root.deck.progress - 1px;
+                x: parent.width * root.progress - 1px;
                 width: 2px;
                 background: Look.text;
             }
@@ -113,7 +118,7 @@ export component DeckPanel inherits Rectangle {
                 spacing: 4px;
                 horizontal-stretch: 1;
                 min-width: 60px;
-                Meter { height: 6px; level: root.deck.level; accent: root.accent; }
+                meter := Meter { height: 6px; level: root.side == 0 ? App.level-a : App.level-b; accent: root.accent; }
                 Fader {
                     value: root.deck.volume;
                     accent: root.accent;

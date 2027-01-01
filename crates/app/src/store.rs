@@ -31,6 +31,7 @@ pub struct Look {
     /// None: the app's own choice.
     pub font: Option<String>,
     pub size: i32,
+    pub graphics_chip: bool,
 }
 
 impl Default for Look {
@@ -40,6 +41,8 @@ impl Default for Look {
             scheme: 0,
             font: None,
             size: 1,
+            // In software, macOS would redraw the whole window for every change.
+            graphics_chip: cfg!(target_os = "macos"),
         }
     }
 }
@@ -201,6 +204,7 @@ impl Session {
     }
 }
 
+#[derive(Clone)]
 pub struct Store(PathBuf);
 
 impl Store {
@@ -236,21 +240,9 @@ impl Store {
     }
 
     /// Known scan results, and a way to add to them.
-    pub fn scans(&self) -> (Cache, impl Fn(u64, &Analysis) + Send + 'static) {
-        const KEEP: usize = 20_000;
+    pub fn scans(&self) -> (Cache, impl Fn(u64, &Analysis) + Send + 'static + use<>) {
         let path = self.0.join("scans.jsonl");
-        let lines: Vec<String> = File::open(&path)
-            .map(|f| BufReader::new(f).lines().map_while(Result::ok).collect())
-            .unwrap_or_default();
-        let recent = &lines[lines.len().saturating_sub(KEEP)..];
-        if recent.len() < lines.len() {
-            let _ = fs::write(&path, recent.join("\n") + "\n");
-        }
-        let cache = recent
-            .iter()
-            .filter_map(|l| serde_json::from_str::<(u64, Analysis)>(l).ok())
-            .map(|(k, a)| (k, Arc::new(a)))
-            .collect();
+        let cache = load_scans(&path, 20_000).unwrap_or_default();
         let add = move |key: u64, analysis: &Analysis| {
             if let Ok(mut file) = open_to_append(&path)
                 && let Ok(line) = serde_json::to_string(&(key, analysis))
@@ -260,6 +252,38 @@ impl Store {
         };
         (cache, add)
     }
+}
+
+fn load_scans(path: &Path, keep: usize) -> std::io::Result<Cache> {
+    use std::io::{Read, Seek};
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut count = 0usize;
+    while reader.skip_until(b'\n')? != 0 {
+        count += 1;
+    }
+    reader.rewind()?;
+    for _ in keep..count {
+        reader.skip_until(b'\n')?;
+    }
+    let start = reader.stream_position()?;
+    let cache = reader
+        .by_ref()
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<(u64, Analysis)>(&line).ok())
+        .map(|(key, analysis)| (key, Arc::new(analysis)))
+        .collect();
+    if start > 0 {
+        // Keep only recent results without holding the whole scan log in memory.
+        let fresh = path.with_extension("new");
+        let compact = || -> std::io::Result<()> {
+            reader.seek(std::io::SeekFrom::Start(start))?;
+            std::io::copy(&mut reader, &mut File::create(&fresh)?)?;
+            fs::rename(fresh, path)
+        };
+        let _ = compact();
+    }
+    Ok(cache)
 }
 
 fn open_to_append(path: &Path) -> std::io::Result<File> {
@@ -288,6 +312,25 @@ pub fn set_password(station: &str, password: &str) -> Result<(), String> {
         }
     });
     result.map_err(|e| e.to_string())
+}
+
+#[test]
+fn drawing_preference_survives_old_and_new_settings() {
+    let old = r#"{"look":{"mode":2,"size":3},"muted":true}"#;
+    let mut settings: Settings = serde_json::from_str(old).unwrap();
+    assert_eq!(settings.look.graphics_chip, cfg!(target_os = "macos"));
+    assert_eq!(
+        Settings::default().look.graphics_chip,
+        cfg!(target_os = "macos")
+    );
+    assert_eq!((settings.look.mode, settings.look.size), (2, 3));
+    for enabled in [true, false] {
+        settings.look.graphics_chip = enabled;
+        let json = serde_json::to_string(&settings).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.look.graphics_chip, enabled);
+        assert!(back.muted);
+    }
 }
 
 #[test]
@@ -333,6 +376,11 @@ fn survives_a_restart() {
     };
     store.scans().1(7, &analysis);
     assert_eq!(*store.scans().0[&7], analysis);
+    store.scans().1(8, &analysis);
+    let recent = load_scans(&dir.join("scans.jsonl"), 1).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(*recent[&8], analysis);
+    assert_eq!(store.scans().0.len(), 1);
     fs::remove_dir_all(dir).unwrap();
 }
 

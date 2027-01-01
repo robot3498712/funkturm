@@ -215,6 +215,7 @@ pub struct Mic {
     pub open: bool,
     /// Input peak of the last block, also while closed.
     pub level: f32,
+    used: bool,
     low_cut: Biquad,
     compressor: Compressor,
     gate: f32,
@@ -228,7 +229,18 @@ impl Mic {
     pub fn render(&mut self, out: &mut [Frame]) {
         let mut mono = [0.; BLOCK];
         if let Some(feed) = &mut self.feed {
+            self.used = true;
             feed.read(&mut mono);
+        }
+        // Until the first input, all filter states and the mic fade are zero.
+        // Still follow the gate so opening the mic has exactly the same attack.
+        if !self.used {
+            let goal = if self.settings.gate { 0. } else { 1. };
+            for _ in 0..out.len() {
+                self.gate += (goal - self.gate) * (1. / (RATE as f32 * 0.02));
+            }
+            out.fill([0.; 2]);
+            return;
         }
         let gain = db(self.settings.gain);
         for (frame, s) in out.iter_mut().zip(mono) {
@@ -272,6 +284,14 @@ impl Mic {
             1.
         };
         let mut gain = self.ducked.unwrap_or(1.);
+        if gain == goal {
+            if gain != 1. {
+                for frame in music {
+                    *frame = frame.map(|s| s * gain);
+                }
+            }
+            return;
+        }
         let seconds = if goal < gain { 0.12 } else { 0.5 };
         for frame in music {
             gain += (goal - gain) * (1. / (RATE as f32 * seconds));

@@ -36,7 +36,20 @@ The `png` feature is for tests only: it reads the `FUNKTURM_SNAPSHOT`, `FUNKTURM
 
 `devtools/effects.py` streams noise with different effects and compares what listeners receive.
 
-`devtools/load.py` measures CPU time and memory while idle and playing.
+`devtools/load.py` compares Windows builds with the `png` feature. Run it after making the test tracks with `live.py`. Close other busy programs first. It uses muted, separate settings under `devtools/local` and starts `fakecast.py` itself for the on-air checks. Leave port 18000 free.
+
+```powershell
+python devtools/load.py devtools/local/v8.exe devtools/local/v9.exe
+$env:SLINT_BACKEND = 'winit-femtovg'
+python devtools/load.py devtools/local/v10.exe --only=playing,playing-software-drawing --size=1920x1080 --scale=1.5
+Remove-Item Env:SLINT_BACKEND
+```
+
+The builds take turns in each scenario. CPU is a percentage of one core. Compare millions of cycles per second as well, since processor speed varies. GPU is the sum across engines for that process. If Windows cannot look up the performance counters, the tool uses the graphics kernel's per-process times on 64-bit Windows. An unavailable reading is left unknown. Memory is in MiB. Startup runs once to warm the cache, then reports the median time from launching the process until the window is visible and the CPU time used during startup.
+
+Use `--seconds=8` for the measurement interval and `--starts=8` for the number of timed starts. The short tracks include automatic fades. For a longer interval, supply enough audio in `devtools/local/live-data` to last the whole run. The window size is in physical pixels and Slint enforces a minimum of 900 by 620 logical pixels.
+
+For a muted preview check, set `FUNKTURM_PREVIEW=1` with `FUNKTURM_SNAPSHOT` and muted settings. Supply at least three tracks so queue A still has a track after both decks load. The test opens a second muted output on the default device and starts pre-listening to the first waiting track in A.
 
 `devtools/icon.py` draws the app icon and the logo on the About page, `devtools/font.py` cuts the heading font from Fraunces.
 
@@ -68,4 +81,6 @@ GitHub builds them: `.github/workflows/build.yml` runs the tests on Windows, Lin
 
 The AppImage holds only the program and three keyboard libraries that some desktops lack. Everything else it needs is part of every desktop, and `package.sh` stops if that changes. The actions, the AppImage runtime and Rust are pinned to exact versions: update them on purpose.
 
-Without a usable graphics driver the app starts itself again with `SLINT_BACKEND=winit-software`. Set that variable to test this way of drawing.
+Windows and Linux use software drawing by default, macOS uses OpenGL. **Settings, Look, Draw with the graphics chip** changes the next start. To override the saved choice, set `SLINT_BACKEND` to `winit-software` or `winit-femtovg`. Without a usable graphics driver the app restarts with `SLINT_BACKEND=winit-software` unless an override was already set.
+
+For redraw timings, set `FUNKTURM_FRAMES` to a file path in a `png` build and close the app normally. Each line gives the redraw start in nanoseconds since the Unix epoch and the time in microseconds until the event loop handles the queued end marker. This includes drawing and any delay before the marker runs. It does not measure when the monitor displays the frame. The app writes the samples on exit.

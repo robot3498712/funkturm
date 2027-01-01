@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod drawing;
 mod drops;
 mod forms;
 mod idle;
@@ -15,8 +16,7 @@ use funkturm_core::{
     record::Recording,
 };
 use slint::{
-    ComponentHandle, Global, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString,
-    Timer, TimerMode, VecModel,
+    ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel,
     winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
 use std::{
@@ -53,9 +53,10 @@ struct Desk {
     anchor: Option<(usize, usize)>,
     queues: [Rc<VecModel<Track>>; 2],
     decks: Rc<VecModel<Deck>>,
-    waveforms: Rc<VecModel<Image>>,
+    waveforms: Rc<VecModel<ModelRc<i32>>>,
     /// Track on each deck and whether its waveform is drawn yet.
     drawn: [(u64, bool); 2],
+    times: [(u64, u64); 2],
     bands: Rc<VecModel<f32>>,
     jingles: Rc<VecModel<SharedString>>,
     /// Device IDs in the order of the lists on screen; None is the system's choice.
@@ -85,17 +86,41 @@ struct Desk {
     placed: bool,
 }
 
+type Devices = (Vec<(String, String)>, Vec<(String, String)>);
+
 type Shared = Rc<RefCell<Desk>>;
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .select()?;
+    let store = Store::open();
+    let settings = store.load::<Settings>(SETTINGS);
+    let backend = std::env::var("SLINT_BACKEND").ok();
+    let software = drawing::software(settings.look.graphics_chip, backend.as_deref());
+    let mut selector = slint::BackendSelector::new().backend_name("winit".into());
+    if backend.is_none() {
+        selector = selector.renderer_name(if software { "software" } else { "femtovg" }.into());
+    }
+    selector.select()?;
+    let scans = store.clone();
+    let engine = Engine::start_loading(move || scans.scans());
+    let startup = thread::spawn(move || {
+        let session = store.load::<Session>(SESSION);
+        let devices = (monitor::output_devices(), mic::input_devices());
+        (store, session, devices)
+    });
     let ui = MainWindow::new()?;
-    let desk = Desk::new(&ui);
+    let app = App::get(&ui);
+    app.set_software(software);
+    app.on_record_image(drawing::record);
+    app.on_wave_image(drawing::waveform);
+    let (store, session, devices) = startup.join().expect("settings and devices");
+    let desk = Desk::new(&ui, store, settings, session, engine, devices);
     let desk = Rc::new(RefCell::new(desk));
     connect(&ui, &desk);
 
+    #[cfg(feature = "png")]
+    let timings = std::env::var_os("FUNKTURM_FRAMES").map(|path| (path, mpsc::channel()));
+    #[cfg(feature = "png")]
+    let frames = timings.as_ref().map(|(_, (send, _))| send.clone());
     let weak = Rc::downgrade(&desk);
     let mut cursor = None;
     ui.window().on_winit_window_event(move |window, event| {
@@ -123,6 +148,25 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                             .import
                             .send((usize::from(right), vec![path.clone()]));
                     }
+                }
+            }
+            // Windows keeps requesting frames for an iconic window. The model
+            // stays current, so the first paint after restore needs no catch-up.
+            #[cfg(windows)]
+            WindowEvent::RedrawRequested
+                if window.with_winit_window(|w| w.is_minimized()) == Some(Some(true)) =>
+            {
+                return EventResult::PreventDefault;
+            }
+            #[cfg(feature = "png")]
+            WindowEvent::RedrawRequested => {
+                if let Some(send) = frames.clone() {
+                    // Queue the end marker before returning control to Slint to paint.
+                    let start = Instant::now();
+                    let stamp = std::time::SystemTime::now();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let _ = send.send((stamp, start.elapsed()));
+                    });
                 }
             }
             _ => (),
@@ -168,8 +212,22 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let result = ui.run();
     timer.stop();
+    #[cfg(feature = "png")]
+    if let Some((path, (_, samples))) = timings {
+        use std::io::Write;
+        let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        for (stamp, elapsed) in samples.try_iter() {
+            writeln!(
+                file,
+                "{} {}",
+                stamp.duration_since(std::time::UNIX_EPOCH)?.as_nanos(),
+                elapsed.as_micros()
+            )?;
+        }
+    }
     // No usable graphics driver, as in many virtual machines: start again and draw in software.
-    if result.is_err()
+    if !software
+        && result.is_err()
         && started.elapsed() < Duration::from_secs(5)
         && std::env::var_os("SLINT_BACKEND").is_none()
     {
@@ -189,6 +247,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut desk = desk.borrow_mut();
     desk.broadcast = None;
     desk.recording = None;
+    desk.settings.look.graphics_chip = app.get_style().graphics_chip;
     desk.save();
     result?;
     Ok(())
@@ -209,9 +268,14 @@ fn importer(show: Handle) -> mpsc::Sender<(usize, Vec<PathBuf>)> {
 }
 
 impl Desk {
-    fn new(ui: &MainWindow) -> Self {
-        let store = Store::open();
-        let mut settings: Settings = store.load(SETTINGS);
+    fn new(
+        ui: &MainWindow,
+        store: Store,
+        mut settings: Settings,
+        session: Session,
+        engine: Engine,
+        devices: Devices,
+    ) -> Self {
         if settings.stations.is_empty() {
             settings
                 .stations
@@ -219,8 +283,6 @@ impl Desk {
         }
         settings.station = settings.station.min(settings.stations.len() - 1);
         settings.jingles.resize(PADS, None);
-        let (cache, scanned) = store.scans();
-        let engine = Engine::start(cache, scanned);
         let show = engine.handle();
         {
             let mut show = show.show();
@@ -228,7 +290,7 @@ impl Desk {
             show.effects.settings = settings.effects.clone();
             show.mic.settings = settings.mic.clone();
             show.jingles_duck = settings.jingles_duck;
-            store.load::<Session>(SESSION).restore(&mut show);
+            session.restore(&mut show);
         }
         let now = Instant::now();
         let mut desk = Self {
@@ -244,8 +306,9 @@ impl Desk {
             anchor: None,
             queues: Default::default(),
             decks: Rc::new(VecModel::from(vec![Deck::default(); 2])),
-            waveforms: Rc::new(VecModel::from(vec![Image::default(); 2])),
+            waveforms: Rc::new(VecModel::from(vec![ModelRc::default(); 2])),
             drawn: [(0, false); 2],
+            times: [(0, 0); 2],
             bands: Rc::new(VecModel::from(settings.effects.bands.to_vec())),
             jingles: Rc::new(VecModel::from(forms::pad_names(&settings.jingles))),
             outputs: Vec::new(),
@@ -294,6 +357,7 @@ impl Desk {
         let look = &desk.settings.look;
         let font = look.font.as_ref();
         app.set_style(Style {
+            graphics_chip: look.graphics_chip,
             mode: look.mode.clamp(0, 2),
             scheme: look
                 .scheme
@@ -306,7 +370,8 @@ impl Desk {
         desk.apply_look(ui);
         app.set_version(env!("CARGO_PKG_VERSION").into());
         app.set_homepage(env!("CARGO_PKG_REPOSITORY").into());
-        desk.list_devices(&app);
+        desk.list_devices(&app, devices);
+        app.set_record_folder(desk.record_folder().to_string_lossy().as_ref().into());
         desk.show_stations(&app);
         if let Some(place) = &desk.settings.window {
             let window = ui.window();
@@ -401,7 +466,7 @@ impl Desk {
         }
     }
 
-    fn list_devices(&mut self, app: &App) {
+    fn list_devices(&mut self, app: &App, (out, input): Devices) {
         let names = |list: &[(String, String)], first: &str| {
             let names = list.iter().map(|d| SharedString::from(d.1.as_str()));
             let all: Vec<_> = std::iter::once(first.into()).chain(names).collect();
@@ -414,7 +479,6 @@ impl Desk {
         let find = |ids: &[Option<String>], id: &Option<String>| {
             ids.iter().position(|i| i == id).unwrap_or(0) as i32
         };
-        let (out, input) = (monitor::output_devices(), mic::input_devices());
         app.set_outputs(names(&out, "System default"));
         app.set_headphone_names(names(&out, "Off"));
         app.set_inputs(names(&input, "System default"));
@@ -457,18 +521,24 @@ impl Desk {
     fn password(&mut self, id: &str) -> String {
         self.passwords
             .entry(id.to_owned())
-            .or_insert_with(|| store::password(id))
+            .or_insert_with(|| {
+                if cfg!(feature = "png") {
+                    String::new()
+                } else {
+                    store::password(id)
+                }
+            })
             .clone()
     }
 
     /// Everything in the settings dialog takes effect at once.
     fn read_forms(&mut self, ui: &MainWindow) {
         let app = App::get(ui);
-        self.note_place(ui);
-        self.apply_zoom(ui);
+        app.set_forms_changed(false);
         let style = app.get_style();
         let s = &mut self.settings;
         s.look = store::Look {
+            graphics_chip: style.graphics_chip,
             mode: style.mode,
             scheme: style.scheme,
             size: style.size,
@@ -793,10 +863,17 @@ impl Desk {
     fn tick(&mut self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let app = App::get(&ui);
-        self.read_forms(&ui);
+        self.note_place(&ui);
+        self.apply_zoom(&ui);
+        if app.get_forms_changed() || self.settings != self.saved {
+            self.read_forms(&ui);
+        }
         self.check_devices(&app);
         let connected = self.show_air(&app);
 
+        let scale = ui.window().scale_factor();
+        let wave_width = ui.get_wave_width() * scale;
+        let meters = [ui.get_meter_a(), ui.get_meter_b()];
         let show = self.show.show();
         let revision = show.revision;
         let lists = (self.shown_revision != Some(revision)).then(|| {
@@ -815,47 +892,71 @@ impl Desk {
                     .collect()
             })
         });
-        let totals: [u64; 2] =
-            std::array::from_fn(|s| show.queues[s].iter().filter_map(|e| e.frames).sum());
+        let totals = lists.as_ref().map(|_| {
+            show.queues
+                .each_ref()
+                .map(|q| q.iter().filter_map(|e| e.frames).sum::<u64>())
+        });
         let on_air = show.on_air();
-        for side in 0..2 {
+        for (side, width) in meters.into_iter().enumerate() {
             let deck = &show.decks[side];
             let id = deck.entry.as_ref().map_or(0, |e| e.id);
             let analysis = deck.entry.as_ref().and_then(|e| e.analysis.clone());
             if self.drawn[side] != (id, analysis.is_some()) {
                 self.drawn[side] = (id, analysis.is_some());
-                let image = analysis.map_or_else(Image::default, |a| draw(&a.waveform));
-                self.waveforms.set_row_data(side, image);
+                let bars = analysis.map_or_else(ModelRc::default, |a| {
+                    ModelRc::new(VecModel::from(
+                        a.waveform
+                            .iter()
+                            .copied()
+                            .map(i32::from)
+                            .collect::<Vec<_>>(),
+                    ))
+                });
+                self.waveforms.set_row_data(side, bars);
             }
             let remaining = show.remaining(side).unwrap_or(0) / RATE as u64;
+            let progress = deck
+                .length()
+                .map_or(0., |n| (deck.position() as f32 / n.max(1) as f32).min(1.));
+            let progress = pixels(progress, wave_width);
+            let level = meter(deck.level, width * scale);
+            if side == 0 {
+                app.set_progress_a(progress);
+                app.set_level_a(level);
+            } else {
+                app.set_progress_b(progress);
+                app.set_level_b(level);
+            }
+            let previous = self.decks.row_data(side).unwrap();
+            let elapsed = deck.position() / RATE as u64;
+            let mut new = previous.clone();
+            if previous.id != id as i32 || self.shown_revision != Some(revision) {
+                new.artist = deck.entry.as_ref().map_or("", |e| &e.tags.artist).into();
+                new.title = deck.entry.as_ref().map_or("", |e| &e.tags.title).into();
+            }
+            if previous.id != id as i32 || self.times[side] != (elapsed, remaining) {
+                self.times[side] = (elapsed, remaining);
+                new.elapsed = if id == 0 { "".into() } else { clock(elapsed) };
+                new.remaining = if id == 0 {
+                    "".into()
+                } else {
+                    slint::format!("-{}", clock(remaining))
+                };
+            }
             let new = Deck {
                 id: id as i32,
                 loaded: id != 0,
                 playing: deck.playing,
                 on_air: on_air == Some(side),
-                artist: deck.entry.as_ref().map_or("", |e| &e.tags.artist).into(),
-                title: deck.entry.as_ref().map_or("", |e| &e.tags.title).into(),
-                elapsed: if id == 0 {
-                    "".into()
-                } else {
-                    clock(deck.position() / RATE as u64)
-                },
-                remaining: if id == 0 {
-                    "".into()
-                } else {
-                    slint::format!("-{}", clock(remaining))
-                },
                 ending: deck.playing && remaining < 20,
-                progress: deck
-                    .length()
-                    .map_or(0., |n| (deck.position() as f32 / n.max(1) as f32).min(1.)),
-                level: deck.level,
                 volume: deck.volume,
                 can_return: show.can_return(side),
                 held: show.held(side) && id == 0,
                 silent: show.silent(side),
+                ..new
             };
-            if self.decks.row_data(side).as_ref() != Some(&new) {
+            if previous != new {
                 self.decks.set_row_data(side, new);
             }
         }
@@ -903,14 +1004,15 @@ impl Desk {
             self.show_air(&app);
         }
         app.set_countdown(countdown.unwrap_or_default() as i32);
-        app.set_level_left(self.levels[0]);
-        app.set_level_right(self.levels[1]);
+        let width = ui.get_programme_width() * scale;
+        app.set_level_left(meter(self.levels[0], width));
+        app.set_level_right(meter(self.levels[1], width));
         app.set_mic_level(if self.mic.is_some() {
-            self.levels[2]
+            meter(self.levels[2], ui.window().size().width as f32)
         } else {
             0.
         });
-        if let Some(lists) = lists {
+        if let (Some(lists), Some(totals)) = (lists, totals) {
             self.shown_revision = Some(revision);
             let info: Vec<SharedString> = (0..2)
                 .map(|s| {
@@ -978,8 +1080,10 @@ impl Desk {
             self.recording = None;
         }
         app.set_recording(self.recording.is_some());
-        app.set_record_time(clock(self.recording.as_ref().map_or(0, Recording::seconds)));
-        app.set_record_folder(self.record_folder().to_string_lossy().as_ref().into());
+        if let Some(recording) = &self.recording {
+            app.set_record_time(clock(recording.seconds()));
+        }
+
         connected
     }
 
@@ -1052,6 +1156,21 @@ fn fonts() -> Vec<String> {
     names
 }
 
+fn pixels(fraction: f32, width: f32) -> f32 {
+    if width <= 0. || fraction == 1. {
+        return fraction;
+    }
+    ((fraction * width).round() / width).min(1.)
+}
+
+fn meter(level: f32, width: f32) -> f32 {
+    if level <= 0.004 {
+        0.
+    } else {
+        pixels((1. + 20. * level.log10() / 48.).clamp(0., 1.), width)
+    }
+}
+
 fn clock(seconds: u64) -> SharedString {
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if h > 0 {
@@ -1059,23 +1178,6 @@ fn clock(seconds: u64) -> SharedString {
     } else {
         slint::format!("{m}:{s:02}")
     }
-}
-
-fn draw(waveform: &[u8]) -> Image {
-    const HEIGHT: usize = 58;
-    const STEP: usize = 3;
-    let width = waveform.len() * STEP;
-    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, HEIGHT as u32);
-    let data = pixels.make_mut_slice();
-    for (i, &bar) in waveform.iter().enumerate() {
-        let half = (usize::from(bar) * (HEIGHT / 2 - 3) / 255).max(1);
-        for y in HEIGHT / 2 - half..HEIGHT / 2 + half {
-            for x in 0..STEP - 1 {
-                data[y * width + i * STEP + x] = Rgba8Pixel::new(255, 255, 255, 255);
-            }
-        }
-    }
-    Image::from_rgba8(pixels)
 }
 
 /// Runs a file dialog without stopping the window, then hands over the result.
@@ -1290,7 +1392,9 @@ fn connect(ui: &MainWindow, desk: &Shared) {
             let index = desk.settings.station;
             let old = desk.settings.stations.remove(index);
             desk.passwords.remove(&old.id);
-            let _ = store::set_password(&old.id, "");
+            if !cfg!(feature = "png") {
+                let _ = store::set_password(&old.id, "");
+            }
             desk.settings.station = index.saturating_sub(1);
             if let Some(ui) = desk.ui.upgrade() {
                 desk.show_stations(&App::get(&ui));
@@ -1325,13 +1429,24 @@ fn connect(ui: &MainWindow, desk: &Shared) {
             });
         });
     });
-    on!(on_set_band, |desk, band, gain| desk
-        .bands
-        .set_row_data(band as usize, gain));
-    on!(on_flat, |desk| desk.bands.set_vec(vec![0.; 10]));
+    on!(on_set_band, |desk, band, gain| {
+        desk.bands.set_row_data(band as usize, gain);
+        if let Some(ui) = desk.ui.upgrade() {
+            App::get(&ui).set_forms_changed(true);
+        }
+    });
+    on!(on_flat, |desk| {
+        desk.bands.set_vec(vec![0.; 10]);
+        if let Some(ui) = desk.ui.upgrade() {
+            App::get(&ui).set_forms_changed(true);
+        }
+    });
     on!(on_refresh_devices, |desk| {
         if let Some(ui) = desk.ui.upgrade() {
-            desk.list_devices(&App::get(&ui));
+            desk.list_devices(
+                &App::get(&ui),
+                (monitor::output_devices(), mic::input_devices()),
+            );
         }
     });
     on!(on_dismiss, |desk| {
@@ -1385,7 +1500,11 @@ fn connect(ui: &MainWindow, desk: &Shared) {
             )
         };
         pick(&desk, dialog, |desk, mut paths| {
-            desk.settings.record_folder = paths.pop()
+            desk.settings.record_folder = paths.pop();
+            if let Some(ui) = desk.ui.upgrade() {
+                App::get(&ui)
+                    .set_record_folder(desk.record_folder().to_string_lossy().as_ref().into());
+            }
         });
     });
     let shared = Rc::downgrade(desk);
@@ -1414,6 +1533,20 @@ fn snapshot(ui: &MainWindow, desk: &Shared) -> Option<[Timer; 3]> {
         let mut desk = shared.borrow_mut();
         if std::env::var_os("FUNKTURM_PLAY").is_some() {
             desk.show.show().play(0);
+        }
+        if std::env::var_os("FUNKTURM_PREVIEW").is_some() && desk.settings.muted {
+            let (monitor, feed) = monitor::open(None).unwrap();
+            monitor.control.set_muted(true);
+            desk.headphones = Some(monitor);
+            let mut show = desk.show.show();
+            show.headphones = Some(feed);
+            let id = show.queues[0].first().map(|e| e.id);
+            drop(show);
+            if let (Some(id), Some(ui)) = (id, desk.ui.upgrade()) {
+                drop(desk);
+                App::get(&ui).invoke_preview(id as i32);
+                desk = shared.borrow_mut();
+            }
         }
         if let Ok(password) = std::env::var("FUNKTURM_PASSWORD") {
             let id = desk.settings.stations[0].id.clone();
@@ -1477,4 +1610,14 @@ fn snapshot(ui: &MainWindow, desk: &Shared) -> Option<[Timer; 3]> {
         slint::quit_event_loop().unwrap();
     });
     Some([start, mouse, end])
+}
+
+#[test]
+fn meter_and_progress_follow_physical_pixels() {
+    assert_eq!(pixels(0.201, 100.), pixels(0.204, 100.));
+    assert_ne!(pixels(0.201, 300.), pixels(0.204, 300.));
+    assert_eq!(pixels(1., 150.25), 1.);
+    assert_eq!(meter(0.004, 100.), 0.);
+    assert_eq!(meter(db(-24.), 100.), 0.5);
+    assert_eq!(meter(1.2, 100.), 1.);
 }

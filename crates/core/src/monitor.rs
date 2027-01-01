@@ -7,8 +7,8 @@ use cpal::{
 };
 use rtrb::{Producer, RingBuffer};
 use rubato::{
-    Adjustable, Async, FixedAsync, Resampler, SincInterpolationParameters, WindowFunction,
-    audioadapter_buffers::direct::InterleavedSlice,
+    Adjustable, Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters,
+    WindowFunction, audioadapter_buffers::direct::InterleavedSlice,
 };
 use std::sync::{
     Arc,
@@ -45,6 +45,8 @@ pub struct MonitorFeed {
     out: Producer<Frame>,
     resampler: Async<f32>,
     resampled: Vec<Frame>,
+    silent: bool,
+    skip: Indexing,
     /// Wanted fill of the ring in device frames.
     target: f64,
     fill: f64,
@@ -98,16 +100,7 @@ pub fn open(device: Option<&str>) -> Result<(Monitor, MonitorFeed)> {
     };
     let stream = build(&device, config, audio, control.clone(), target as usize)?;
     stream.play()?;
-    let ratio = rate as f64 / RATE as f64;
-    let filter = SincInterpolationParameters::new(64, WindowFunction::BlackmanHarris2);
-    let resampler = Async::new_sinc(ratio, 1.02, &filter, BLOCK, 2, FixedAsync::Input)?;
-    let feed = MonitorFeed {
-        out,
-        resampled: vec![[0.; 2]; resampler.output_frames_max()],
-        resampler,
-        target,
-        fill: target,
-    };
+    let feed = MonitorFeed::new(out, rate, target)?;
     Ok((
         Monitor {
             _stream: stream,
@@ -141,6 +134,18 @@ fn stream<T: SizedSample + FromSample<f32>>(
             } else {
                 f32::from_bits(control.volume.load(Relaxed))
             };
+            if goal == 0. && gain == 0. {
+                if !filling {
+                    let frames = data.len().div_ceil(channels);
+                    let take = audio.slots().min(frames);
+                    if let Ok(chunk) = audio.read_chunk(take) {
+                        chunk.commit_all();
+                    }
+                    filling = take < frames;
+                }
+                data.fill(T::from_sample(0.));
+                return;
+            }
             for row in data.chunks_mut(channels) {
                 let frame = if filling {
                     [0.; 2]
@@ -176,6 +181,21 @@ fn stream<T: SizedSample + FromSample<f32>>(
 }
 
 impl MonitorFeed {
+    fn new(out: Producer<Frame>, rate: usize, target: f64) -> Result<Self> {
+        let ratio = rate as f64 / RATE as f64;
+        let filter = SincInterpolationParameters::new(64, WindowFunction::BlackmanHarris2);
+        let resampler = Async::new_sinc(ratio, 1.02, &filter, BLOCK, 2, FixedAsync::Input)?;
+        Ok(Self {
+            out,
+            resampled: vec![[0.; 2]; resampler.output_frames_max()],
+            resampler,
+            silent: true,
+            skip: Indexing::new().active_channels_mask(vec![false; 2]),
+            target,
+            fill: target,
+        })
+    }
+
     /// The sound card's clock differs slightly from ours: speed up or slow down by a hair to
     /// keep the buffer level steady.
     pub fn push(&mut self, block: &[Frame]) {
@@ -185,6 +205,11 @@ impl MonitorFeed {
         let _ = self
             .resampler
             .set_resample_ratio_relative(1. + correction, true);
+        // One full silent block flushes the 64-tap filter. Keep advancing the
+        // resampler clock and feeding the device even when both channels are zero.
+        let silent = block.len() == BLOCK && block.iter().all(|f| *f == [0.; 2]);
+        let skip = silent && self.silent;
+        self.silent = silent;
         let room = self.resampled.len();
         let made = {
             let (Ok(source), Ok(mut target)) = (
@@ -194,10 +219,37 @@ impl MonitorFeed {
                 return;
             };
             self.resampler
-                .process_into_buffer(&source, &mut target, None)
+                .process_into_buffer(&source, &mut target, skip.then_some(&self.skip))
                 .map_or(0, |(_, made)| made)
         };
+        if skip {
+            self.resampled[..made].fill([0.; 2]);
+        }
         // A full buffer means the device has stopped; what does not fit is dropped.
         let _ = self.out.push_partial_slice(&self.resampled[..made]);
+    }
+}
+
+#[test]
+fn skipping_silent_channels_preserves_tail_timing_and_restart() {
+    for rate in [44100, 48000, 96000] {
+        let (a, mut actual) = RingBuffer::new(rate);
+        let (b, mut expected) = RingBuffer::new(rate);
+        let mut fast = MonitorFeed::new(a, rate, rate as f64 * 0.08).unwrap();
+        let mut full = MonitorFeed::new(b, rate, rate as f64 * 0.08).unwrap();
+        for i in 0..15 {
+            let mut block = [[0.; 2]; BLOCK];
+            if i == 2 || i == 12 {
+                block[0] = [1., -1.];
+                block[BLOCK - 1] = [-0.5, 0.5];
+            }
+            fast.push(&block);
+            full.silent = false;
+            full.push(&block);
+            assert_eq!(actual.slots(), expected.slots());
+            while let Ok(frame) = expected.pop() {
+                assert_eq!(actual.pop().unwrap(), frame);
+            }
+        }
     }
 }

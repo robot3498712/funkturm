@@ -372,6 +372,14 @@ component LookPage inherits Page {
         hint: "All fonts installed on this computer. Letters a font lacks come from others.";
         ComboBox { model: App.fonts; current-index <=> App.style.font; }
     }
+    HorizontalLayout {
+        spacing: 10px;
+        Switch { text: "Draw with the graphics chip"; checked <=> App.style.graphics-chip; }
+        if App.style.graphics-chip == App.software: Hint {
+            text: "Takes effect next time you start Funkturm.";
+            vertical-alignment: center;
+        }
+    }
     Field {
         label: "Sample";
         VerticalLayout {

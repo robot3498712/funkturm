@@ -35,6 +35,7 @@ Open the `.dmg` and drag Funkturm onto Applications. macOS refuses the first sta
 - **Record** saves the show as MP3 with a tracklist and a cue sheet in your music folder.
 - Right-click a track to edit it, pre-listen in headphones or load it. Pre-listening needs a second sound output, chosen under Sound & recording.
 - Colours, dark and light mode, text size and font are under **Settings, Look**.
+- Windows and Linux draw in software by default, macOS uses the graphics chip. You can change **Draw with the graphics chip** under **Settings, Look** and restart Funkturm to try it.
 - **Mic**: click to switch it on and off, or hold it while you talk.
 - Your voice and jingles turn the music down for as long as they last.
 
